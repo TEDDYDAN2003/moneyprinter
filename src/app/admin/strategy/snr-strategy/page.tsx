@@ -15,6 +15,7 @@ import { SnrChart, type SnrExampleKind } from "@/components/SnrChart";
 import { PartTwoLessons, PartTwoExample, PART_TWO_EXAMPLES } from "@/components/SnrPartTwo";
 import { PartThreeLessons, PartThreeExample, PART_THREE_EXAMPLES } from "@/components/SnrPartThree";
 import { PartFourExample, PART_FOUR_EXAMPLES } from "@/components/SnrPartFour";
+import { PartFiveExample, PART_FIVE_EXAMPLES } from "@/components/SnrPartFive";
 
 const card = "rounded-2xl border border-slate-800 bg-[#0d141e] p-5 sm:p-7";
 
@@ -281,7 +282,7 @@ export default function SnrStrategyPage() {
             Price action · strategy study
           </span>
           <span className="rounded-full border border-cyan-500/20 px-3 py-1 text-[10px] uppercase tracking-wider text-cyan-300">
-            Parts 1–4 · Levels, direction & confirmation
+            Parts 1–5 · Levels, direction & confirmation
           </span>
         </div>
         <h1 className="mt-5 text-3xl font-bold tracking-tight text-white sm:text-4xl">
@@ -291,7 +292,7 @@ export default function SnrStrategyPage() {
           A five-timeframe framework for identifying key levels from candle closing prices, refining
           higher-timeframe zones into precise entries, and managing risk around them. This chapter
           covers the framework, the key-level units, the refinement workflow and worked examples.
-          Parts 2–3 add trend-line confluence, timing and storylines. Part 4 applies them in replay and demonstrates H4/H1 confirmation; detailed decision-point filters remain deferred.
+          Parts 2–3 add trend-line confluence, timing and storylines. Parts 4–5 develop H4/H1 confirmation and replay practice; detailed decision-point filters and entry classifications remain deferred.
         </p>
         <div className="mt-6 grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-slate-800 bg-[#090f17] p-4">
@@ -519,6 +520,7 @@ export default function SnrStrategyPage() {
         </div>
         <p className="mt-4 text-sm leading-7 text-slate-300">The presenter distinguishes direct higher-timeframe entries from confirmation entries, and says he uses the latter for prop-firm accounts. Those categories are his preferences, not a guarantee of low drawdown or profitability. He advises waiting out unclear consolidation and sometimes takes no trade.</p>
         <div className="mt-4 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 text-xs leading-6 text-cyan-100"><strong>Part 4 risk example, not a recommendation:</strong> He describes dividing a 0.30% high-risk budget equally among three direct entries (approximately 0.10% planned loss each); two reportedly stopped, while the third was still open. Aggregate risk must include every open and pending position, correlation, spread and slippage. He also models 1% risk on confirmation examples and 0.5% in a volatile discretionary example; those are his choices, not suitable defaults. He personally stops after three consecutive losses. Use limits appropriate to your own account and prop-firm rules; never trade to recover a loss.</div>
+        <div className="mt-4 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-6 text-amber-200"><strong>Part 5 · Stops and breakeven:</strong> The presenter suggests example pip ranges for some FX pairs but admits he does not know NASDAQ or crypto contract values; those numbers are not universal stop rules. Establish the invalidation and volatility buffer first, check tick size, contract multiplier and account currency, then calculate position size from permitted monetary loss. A tighter stop does not by itself reduce money at risk if position size is increased. A wider stop at unchanged size increases risk. He sometimes moves to breakeven or takes partials; both can reduce exposure but may exit before the intended move. Breakeven after fees and slippage is not necessarily zero.</div>
         <p className="mt-3 text-xs leading-6 text-slate-400">A 20-pip risk and 100-pip reward is 5R before costs. A fully filled 5R win equals approximately 5% of starting equity only if the position actually risks 1% of that equity; a 0.5% risk would be approximately 2.5%. His retrospective weekly return calculations assume particular fills and risk sizes and are not a reliable performance forecast. Confirmation entries can also stop out.</p>
       </section>
 
@@ -553,7 +555,7 @@ export default function SnrStrategyPage() {
           deliberately narrow: session liquidity, the previous day high and low, the previous week
           high and low, and the previous month high and low. These are the only liquidity references
           used. Inducement concepts are not used. Liquidity sits above or below key levels as
-          context for where price is likely to travel before reacting.
+          context for potential targets and reactions, not a promise price will reach or reverse at them. Part 5 discusses an Asian-high sweep near a resistance and equal highs/lows as potential liquidity. A slow session does not establish that a news event is scheduled; verify an economic calendar and consider spread and gap risk.
         </p>
       </section>
 
@@ -563,12 +565,12 @@ export default function SnrStrategyPage() {
       {/* Shared worked-example and backtest library */}
       <section id="examples" className={`${card} scroll-mt-6`}>
         <div className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">
-          Examples · Parts 1–4
+          Examples · Parts 1–5
         </div>
         <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">Worked examples &amp; video backtests</h2>
         <p className="mt-3 text-sm leading-7 text-slate-300">
           Each example below recreates a chart scenario step by step. Read the steps in order, then
-          check the chart. Part 2–4 examples link to their source segments and are appended to the same library. Candles are simplified, synthetic reconstructions informed by the video frames and narration, not recovered historical OHLC or verified trades. Do not infer exact fills or stops from them.
+          check the chart. Part 2–5 examples link to their source segments and are appended to the same library. Candles are simplified, synthetic reconstructions informed by the video frames and narration, not recovered historical OHLC or verified trades. Do not infer exact fills or stops from them.
         </p>
 
         <div className="mt-5 flex flex-wrap gap-2">
@@ -596,6 +598,9 @@ export default function SnrStrategyPage() {
           {PART_FOUR_EXAMPLES.map((ex, i) => (
             <button key={ex.title} type="button" title={ex.title} aria-label={`Part 4 example ${i + 1}: ${ex.title}`} onClick={() => setActiveExample(EXAMPLES.length + PART_TWO_EXAMPLES.length + PART_THREE_EXAMPLES.length + i)} aria-pressed={activeExample === EXAMPLES.length + PART_TWO_EXAMPLES.length + PART_THREE_EXAMPLES.length + i} className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${activeExample === EXAMPLES.length + PART_TWO_EXAMPLES.length + PART_THREE_EXAMPLES.length + i ? "border-violet-500 bg-violet-500/15 text-violet-300" : "border-slate-800 text-slate-400 hover:border-slate-600 hover:text-slate-200"}`}>Part 4 · {i + 1}</button>
           ))}
+          {PART_FIVE_EXAMPLES.map((ex, i) => (
+            <button key={ex.title} type="button" title={ex.title} aria-label={`Part 5 example ${i + 1}: ${ex.title}`} onClick={() => setActiveExample(EXAMPLES.length + PART_TWO_EXAMPLES.length + PART_THREE_EXAMPLES.length + PART_FOUR_EXAMPLES.length + i)} aria-pressed={activeExample === EXAMPLES.length + PART_TWO_EXAMPLES.length + PART_THREE_EXAMPLES.length + PART_FOUR_EXAMPLES.length + i} className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${activeExample === EXAMPLES.length + PART_TWO_EXAMPLES.length + PART_THREE_EXAMPLES.length + PART_FOUR_EXAMPLES.length + i ? "border-fuchsia-500 bg-fuchsia-500/15 text-fuchsia-300" : "border-slate-800 text-slate-400 hover:border-slate-600 hover:text-slate-200"}`}>Part 5 · {i + 1}</button>
+          ))}
         </div>
 
         {activeExample < EXAMPLES.length ? <article key={example.id} className="mt-5 rounded-xl border border-slate-800 bg-[#090f17] p-4 sm:p-6">
@@ -622,7 +627,7 @@ export default function SnrStrategyPage() {
               {example.outcome}
             </figcaption>
           </figure>
-        </article> : activeExample < EXAMPLES.length + PART_TWO_EXAMPLES.length ? <PartTwoExample index={activeExample - EXAMPLES.length} /> : activeExample < EXAMPLES.length + PART_TWO_EXAMPLES.length + PART_THREE_EXAMPLES.length ? <PartThreeExample index={activeExample - EXAMPLES.length - PART_TWO_EXAMPLES.length} /> : <PartFourExample index={activeExample - EXAMPLES.length - PART_TWO_EXAMPLES.length - PART_THREE_EXAMPLES.length} />}
+        </article> : activeExample < EXAMPLES.length + PART_TWO_EXAMPLES.length ? <PartTwoExample index={activeExample - EXAMPLES.length} /> : activeExample < EXAMPLES.length + PART_TWO_EXAMPLES.length + PART_THREE_EXAMPLES.length ? <PartThreeExample index={activeExample - EXAMPLES.length - PART_TWO_EXAMPLES.length} /> : activeExample < EXAMPLES.length + PART_TWO_EXAMPLES.length + PART_THREE_EXAMPLES.length + PART_FOUR_EXAMPLES.length ? <PartFourExample index={activeExample - EXAMPLES.length - PART_TWO_EXAMPLES.length - PART_THREE_EXAMPLES.length} /> : <PartFiveExample index={activeExample - EXAMPLES.length - PART_TWO_EXAMPLES.length - PART_THREE_EXAMPLES.length - PART_FOUR_EXAMPLES.length} />}
       </section>
 
       {/* 11 Practice */}
@@ -645,7 +650,8 @@ export default function SnrStrategyPage() {
             "At each monthly, weekly and daily close, record the rejection, one-timeframe-lower structure break, date and confirmed or provisional storyline. Do not use an unfinished higher-timeframe candle as a completed close.",
             "Map the next lower-timeframe obstacle and first realistic target. Record whether a proposed entry is aligned or counter to the daily and weekly storylines.",
             "On H1, mark session reference times for the historical date and identify the key level before seeking a meaningful H4/H1 trend line.",
-            "For each confirmation, record the H4 rejection close and whether the H1 break occurred within that same H4 candle; distinguish this from a delayed-break no-trade.",
+            "For each confirmation, record the H4 rejection close, the H1 break within that H4 candle, and the order expiry at the end of the next H4 candle; record delayed or unfilled signals as no-trades.",
+            "Prepare a scenario before each H4 close; after it closes, check the confirmation, mark the H4 area then any H1 refinement, stop, target and size. Do not assume a near-miss filled without bid/ask order evidence.",
             "First study historical examples; then use replay with future candles hidden. Record every setup, including misses, stop-outs, costs and no-trades, before evaluating performance.",
           ].map((step, i) => (
             <li key={i} className="flex gap-3 rounded-xl border border-slate-800 bg-[#090f17] p-4">
@@ -656,6 +662,7 @@ export default function SnrStrategyPage() {
             </li>
           ))}
         </ol>
+        <div className="mt-5 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-6 text-amber-200"><strong>Part 5 replay audit:</strong> The presenter’s roughly 17% weekly calculation is an illustrative, selected replay, not an independently verified return. It includes a near-miss he assumes filled via spread, variable risk and partials, breakevens, one stop-out and unfilled orders. Do not sum full-position targets and partial percentages without the actual remaining position size; include each planned order and expiry, fill side, spread, costs and any unexecuted opportunity. Hiding future candles and documenting decisions before advancing reduces hindsight bias, but one replay cannot establish an edge.</div>
         <div className="mt-5 flex gap-3 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 text-xs leading-6 text-cyan-100">
           <ShieldAlert className="h-4 w-4 shrink-0" />
           <p>
@@ -679,6 +686,7 @@ export default function SnrStrategyPage() {
             ["MR.R · Alchemist SNR Part 2", "https://www.youtube.com/watch?v=lqlkspVKt7s"],
             ["MR.R · Alchemist SNR Part 3", "https://www.youtube.com/watch?v=CH9iW5caHHk"],
             ["MR.R · Alchemist SNR Part 4", "https://www.youtube.com/watch?v=QbyhRLF53RI"],
+            ["MR.R · Alchemist SNR Part 5", "https://www.youtube.com/watch?v=XvXWWv3gD8k"],
           ].map(([title, url]) => (
             <li key={url}>
               <a
@@ -714,7 +722,7 @@ export default function SnrStrategyPage() {
       <div className="flex items-start gap-2 rounded-xl border border-slate-800 bg-[#090f17] p-4 text-xs leading-6 text-slate-500">
         <Info className="mt-0.5 h-4 w-4 shrink-0" />
         <p>
-          Parts 1–4 cover levels, trend-line confluence, storylines, obstacles and the H4/H1 confirmation demonstration. Detailed decision-point filtering and the full entry taxonomy remain for later lessons.
+          Parts 1–5 cover levels, trend-line confluence, storylines, obstacles and the H4/H1 confirmation demonstration, including the next-candle expiry. Detailed decision-point filtering and the full entry taxonomy remain for later lessons.
         </p>
       </div>
     </div>
