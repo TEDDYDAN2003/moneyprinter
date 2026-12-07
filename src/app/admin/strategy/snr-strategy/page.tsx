@@ -1,0 +1,766 @@
+"use client";
+
+import React, { useState } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  BookOpenCheck,
+  Check,
+  Crosshair,
+  ExternalLink,
+  Info,
+  RotateCcw,
+  ShieldAlert,
+} from "lucide-react";
+import { SnrChart, type SnrExampleKind } from "@/components/SnrChart";
+
+const card = "rounded-2xl border border-slate-800 bg-[#0d141e] p-5 sm:p-7";
+
+const TOC = [
+  { id: "overview", label: "01 · Framework overview" },
+  { id: "timeframes", label: "02 · The five timeframes" },
+  { id: "line-chart", label: "03 · Closing prices & the line chart" },
+  { id: "levels", label: "04 · Key levels (the units)" },
+  { id: "refinement", label: "05 · Refinement workflow" },
+  { id: "risk", label: "06 · Risk management" },
+  { id: "data", label: "07 · Data & broker notes" },
+  { id: "liquidity", label: "08 · The liquidity component" },
+  { id: "examples", label: "09 · Worked examples" },
+  { id: "backtests", label: "10 · Backtesting examples" },
+  { id: "practice", label: "11 · Practice protocol" },
+] as const;
+
+interface LevelDef {
+  id: string;
+  number: string;
+  title: string;
+  formation: string;
+  definition: string;
+  mark: string;
+  behaviour: string;
+  caution: string;
+}
+
+const LEVELS: LevelDef[] = [
+  {
+    id: "resistance",
+    number: "01",
+    title: "Resistance — the ∧ formation",
+    formation: "Bullish candle followed by a bearish candle",
+    definition:
+      "Resistance is formed when a bullish candle is immediately followed by a bearish candle. On a line chart of closing prices this prints a peak — an inverted-V (∧) shape. The closing price of the second (bearish) candle is the level. Price returning to that close is expected to encounter selling interest.",
+    mark: "Locate a bullish candle whose close is followed by a bearish candle. Mark the bearish candle's close with the magnet tool so the line snaps to the exact closing price. The level is that single close, not the wick extreme.",
+    behaviour: "Price taps the close and rejects, or breaks through it. A break converts the level into support (see RBS).",
+    caution: "A wick extreme is not the level. Marking the high instead of the close produces a level price never respected.",
+  },
+  {
+    id: "support",
+    number: "02",
+    title: "Support — the ∨ formation",
+    formation: "Bearish candle followed by a bullish candle",
+    definition:
+      "Support is formed when a bearish candle is immediately followed by a bullish candle. On a line chart this prints a trough — a V (∨) shape. The closing price of the second (bullish) candle is the level. Price returning to that close is expected to encounter buying interest.",
+    mark: "Locate a bearish candle whose close is followed by a bullish candle. Mark the bullish candle's close with the magnet tool. The level is that single close, not the wick extreme.",
+    behaviour: "Price taps the close and bounces, or breaks through it. A break converts the level into resistance (see SBR).",
+    caution: "A wick extreme is not the level. Marking the low instead of the close produces a level price never respected.",
+  },
+  {
+    id: "rbs",
+    number: "03",
+    title: "RBS — resistance broken becomes support",
+    formation: "A ∧ resistance whose close is broken by a later close",
+    definition:
+      "When a resistance level is broken — a subsequent candle closes beyond it — the level does not disappear. It changes polarity: the former resistance becomes support. This is the RBS (resistance broken → support) flip. The same closing price that previously capped price now floors it.",
+    mark: "Identify the original ∧ formation and its close. Confirm a later candle closes beyond that price. The broken close is now marked as support for the retest.",
+    behaviour: "Price returns to the broken close and is expected to bounce, continuing in the breakout direction.",
+    caution: "The flip is only valid after a closing break. A wick through the level without a close beyond it does not confirm the flip.",
+  },
+  {
+    id: "sbr",
+    number: "04",
+    title: "SBR — support broken becomes resistance",
+    formation: "A ∨ support whose close is broken by a later close",
+    definition:
+      "When a support level is broken — a subsequent candle closes beyond it — the level changes polarity: the former support becomes resistance. This is the SBR (support broken → resistance) flip. The same closing price that previously floored price now caps it.",
+    mark: "Identify the original ∨ formation and its close. Confirm a later candle closes beyond that price. The broken close is now marked as resistance for the retest.",
+    behaviour: "Price returns to the broken close and is expected to reject, continuing in the breakdown direction.",
+    caution: "The flip is only valid after a closing break. A wick through the level without a close beyond it does not confirm the flip.",
+  },
+  {
+    id: "qml",
+    number: "05",
+    title: "QML / left shoulder — the extended formation",
+    formation: "A multi-candle peak or trough (head-and-shoulders structure)",
+    definition:
+      "A QML (quasimodo) level, also called a left shoulder or head-and-shoulders formation, is a larger peak or trough built from several candles rather than two. Functionally it is the same unit as resistance or support: a peak is resistance, a trough is support. The name differs; the logic does not.",
+    mark: "Identify the dominant peak or trough of the structure and mark its closing price. Treat it exactly as a ∧ resistance or ∨ support at that close.",
+    behaviour: "Price taps the close and reacts, or breaks it and flips polarity like any other level.",
+    caution: "Do not treat the QML as a separate system. It is resistance or support with a wider formation — the close is still the level.",
+  },
+  {
+    id: "open-close",
+    number: "06",
+    title: "Open-close levels (OCL)",
+    formation: "Two consecutive candles in the same direction",
+    definition:
+      "An open-close level is formed by two consecutive candles of the same direction. Two bullish candles produce a support; two bearish candles produce a resistance. The level is the closing price of the second candle. Open-close levels are the primary unit used at decision points, where price must choose a direction.",
+    mark: "Find two consecutive bullish candles (support) or two consecutive bearish candles (resistance). Mark the second candle's close with the magnet tool. The level is that close.",
+    behaviour: "Price returns to the close and reacts, or breaks it and flips polarity like any other level. Broken open-close levels act as support or resistance in the opposite direction.",
+    caution: "Open-close levels appear frequently. Not every one is traded — filtering and refinement (later chapters) decide which ones matter.",
+  },
+  {
+    id: "last-resort",
+    number: "07",
+    title: "Last resort — the final reversal zone",
+    formation: "The last unused level before a reversal",
+    definition:
+      "The last resort (last reversal zone) is the final key level available in a direction before price reverses. When several levels exist in an area, the last resort is the one closest to the reversal point — the last line of defence. It is typically an unused level that price has never tested.",
+    mark: "Within a higher-timeframe zone, identify the unused lower-timeframe level nearest the expected reversal. That level is the last resort.",
+    behaviour: "Price reaches the last resort and either reacts or breaks it, confirming the reversal is complete.",
+    caution: "The last resort is a refinement concept. It is only meaningful inside a higher-timeframe zone that has already been marked.",
+  },
+];
+
+interface WorkedExample {
+  id: string;
+  kind: SnrExampleKind;
+  title: string;
+  timeframe: string;
+  steps: string[];
+  outcome: string;
+}
+
+const EXAMPLES: WorkedExample[] = [
+  {
+    id: "ex1",
+    kind: "resistance",
+    title: "Example 1 — Weekly ∧ resistance: tap and reject",
+    timeframe: "Weekly → Daily refinement",
+    steps: [
+      "Open the weekly chart on the line chart. Find a bullish candle immediately followed by a bearish candle — a ∧ peak.",
+      "Mark the bearish candle's close with the magnet tool. That close is the weekly resistance.",
+      "Price returns to the weekly close and taps it. Do not enter at the weekly level directly.",
+      "Drop to the daily chart. Inside the weekly zone there is a daily SBR (a broken daily support now acting as resistance) and a second daily ∧ resistance.",
+      "Refine the entry to the daily resistance inside the weekly zone. Price taps the refined level and rejects.",
+      "The weekly level produced the reaction; the daily refinement produced the entry.",
+    ],
+    outcome: "Short from the refined daily resistance inside the weekly ∧ zone. The weekly level is the context; the daily level is the trigger.",
+  },
+  {
+    id: "ex2",
+    kind: "support",
+    title: "Example 2 — Weekly ∨ support: tap and bounce",
+    timeframe: "Weekly → Daily → H4 refinement",
+    steps: [
+      "Open the weekly chart on the line chart. Find a bearish candle immediately followed by a bullish candle — a ∨ trough.",
+      "Mark the bullish candle's close with the magnet tool. That close is the weekly support.",
+      "Price returns to the weekly close and taps it. Almost all weekly swing lows are made on ∨ formations like this one.",
+      "Drop to the daily chart. The same support is present, followed by a long bullish weekly candle.",
+      "Refine further on H4 to the nearest H4 ∨ support inside the weekly zone.",
+      "Price taps the refined H4 level and bounces with minimal drawdown. The weekly level is the context; the H4 level is the trigger.",
+    ],
+    outcome: "Long from the refined H4 support inside the weekly ∨ zone. Drawdown from the refined entry is small because the entry is precise.",
+  },
+  {
+    id: "ex3",
+    kind: "rbs",
+    title: "Example 3 — RBS: broken resistance becomes support",
+    timeframe: "Weekly",
+    steps: [
+      "Identify a ∧ resistance and mark its close.",
+      "Price closes beyond the resistance. The level is now broken — it does not disappear.",
+      "Reclassify the same close as support. This is the RBS flip.",
+      "Price returns to the broken close and taps it.",
+      "The former resistance now floors price. The bounce confirms the flip.",
+    ],
+    outcome: "Long on the retest of the broken resistance close, now acting as support.",
+  },
+  {
+    id: "ex4",
+    kind: "sbr",
+    title: "Example 4 — SBR: broken support becomes resistance",
+    timeframe: "Weekly",
+    steps: [
+      "Identify a ∨ support and mark its close.",
+      "Price closes below the support. The level is now broken — it does not disappear.",
+      "Reclassify the same close as resistance. This is the SBR flip.",
+      "Price returns to the broken close and taps it.",
+      "The former support now caps price. The rejection confirms the flip, and price makes a further leg down.",
+    ],
+    outcome: "Short on the retest of the broken support close, now acting as resistance.",
+  },
+  {
+    id: "ex5",
+    kind: "openClose",
+    title: "Example 5 — Open-close level: two bullish closes",
+    timeframe: "Daily → H4 → H1 refinement",
+    steps: [
+      "Find two consecutive bullish candles on the daily chart.",
+      "Mark the second candle's close with the magnet tool. That close is the open-close support.",
+      "Price returns into the daily open-close level and bounces.",
+      "Drop to H4. There is a second open-close level very close to the daily level — refine to it.",
+      "Drop to H1. There is a third open-close level inside the same area.",
+      "Price taps the H4 level first, then the H1 level, and bounces from each. Each refinement is a valid entry inside the daily zone.",
+    ],
+    outcome: "Long from the refined H4/H1 open-close levels inside the daily open-close zone. One daily level, three precise entries.",
+  },
+  {
+    id: "ex6",
+    kind: "refinement",
+    title: "Example 6 — The full refinement workflow",
+    timeframe: "Weekly → Daily → H4",
+    steps: [
+      "Mark the weekly ∧ resistance and its close. This is the zone of interest.",
+      "Drop to the daily chart. Inside the weekly zone there is a daily SBR — a broken daily support now acting as resistance.",
+      "Drop to H4. Inside the same weekly zone there is an H4 ∧ resistance.",
+      "The refinement must sit inside or above the weekly zone — never below it. The H4 resistance qualifies.",
+      "Price taps the refined H4 level and rejects. The entry is at the H4 level, not the weekly level.",
+      "Entering at the weekly level would have meant a larger stop and more drawdown. The refinement is what makes the entry precise.",
+    ],
+    outcome: "Short from the H4 resistance refined inside the weekly zone. Higher-timeframe level = context; lower-timeframe level = entry.",
+  },
+  {
+    id: "ex7",
+    kind: "monthlyOcl",
+    title: "Example 7 — Monthly open-close: the largest reactions",
+    timeframe: "Monthly → Daily refinement",
+    steps: [
+      "Find two consecutive bearish monthly candles. Mark the second candle's close — a monthly open-close resistance.",
+      "A monthly bearish candle closes through the level. The monthly support is broken and flips to resistance (SBR).",
+      "The following month, price returns to the broken monthly close and taps it.",
+      "Refine on the daily chart to the nearest daily level inside the monthly zone.",
+      "Price rejects the refined level and drops sharply — a single-day move of several hundred pips on gold.",
+      "Monthly levels produce the largest reactions because they represent the highest timeframe in the framework.",
+    ],
+    outcome: "Short from the refined daily level inside the monthly open-close zone. Higher timeframe = larger reaction.",
+  },
+];
+
+const REFINEMENT_STEPS = [
+  {
+    title: "Mark the higher-timeframe level",
+    body: "On the monthly, weekly or daily chart, identify the key level (∧, ∨, RBS, SBR, QML or open-close) and mark its closing price with the magnet tool. This level is the zone of interest — the context for any trade.",
+  },
+  {
+    title: "Drop to the next timeframe down",
+    body: "Move from monthly to weekly, weekly to daily, daily to H4, or H4 to H1. Look for a key level inside the higher-timeframe zone. The refinement must sit inside or above the zone — never below it.",
+  },
+  {
+    title: "Refine again if needed",
+    body: "Continue down the chain (daily → H4 → H1) until the level is precise enough for an entry. Each refinement is a valid entry inside the higher-timeframe zone.",
+  },
+  {
+    title: "Enter at the refined level, not the HTF level",
+    body: "The entry is placed at the refined lower-timeframe level. Entering directly at the higher-timeframe level means a wider stop and more drawdown for the same target. The refinement exists to make the entry precise.",
+  },
+  {
+    title: "Confirm the stop fits the plan",
+    body: "The stop is placed beyond the refined level, typically 20–25 pips. If the refined level does not allow a stop within that range, the setup is skipped — the zone is not forced.",
+  },
+];
+
+export default function SnrStrategyPage() {
+  const [checked, setChecked] = useState<Record<number, boolean>>({});
+  const [activeExample, setActiveExample] = useState(0);
+  const done = Object.values(checked).filter(Boolean).length;
+  const example = EXAMPLES[activeExample];
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-7 pb-16">
+      {/* Header */}
+      <header className="overflow-hidden rounded-3xl border border-emerald-500/20 bg-gradient-to-br from-emerald-950/35 via-[#0e151c] to-[#0b1018] p-6 sm:p-9">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 font-mono text-[10px] uppercase tracking-[.2em] text-emerald-300">
+            Price action · strategy study
+          </span>
+          <span className="rounded-full border border-cyan-500/20 px-3 py-1 text-[10px] uppercase tracking-wider text-cyan-300">
+            Chapter 1 · Foundations
+          </span>
+        </div>
+        <h1 className="mt-5 text-3xl font-bold tracking-tight text-white sm:text-4xl">
+          SNR Strategy — Support &amp; Resistance on Closing Prices
+        </h1>
+        <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-300">
+          A five-timeframe framework for identifying key levels from candle closing prices, refining
+          higher-timeframe zones into precise entries, and managing risk around them. This chapter
+          covers the framework, the key-level units, the refinement workflow and worked examples.
+          Direction (storylines), decision points, trend lines and entry models are covered in later
+          chapters.
+        </p>
+        <div className="mt-6 grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-slate-800 bg-[#090f17] p-4">
+            <p className="text-xs uppercase tracking-wider text-slate-500">Direction timeframes</p>
+            <p className="mt-2 text-sm font-semibold text-white">Monthly · Weekly · Daily</p>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-[#090f17] p-4">
+            <p className="text-xs uppercase tracking-wider text-slate-500">Confirmation timeframes</p>
+            <p className="mt-2 text-sm font-semibold text-white">H4 · H1</p>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-[#090f17] p-4">
+            <p className="text-xs uppercase tracking-wider text-slate-500">Level basis</p>
+            <p className="mt-2 text-sm font-semibold text-white">Candle closing prices</p>
+          </div>
+        </div>
+      </header>
+
+      {/* Table of contents */}
+      <nav className={`${card} !p-4`}>
+        <div className="flex flex-wrap gap-2">
+          {TOC.map((t) => (
+            <a
+              key={t.id}
+              href={`#${t.id}`}
+              className="rounded-lg border border-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-emerald-500/40 hover:text-emerald-300"
+            >
+              {t.label}
+            </a>
+          ))}
+        </div>
+      </nav>
+
+      {/* 01 Overview */}
+      <section id="overview" className={`${card} scroll-mt-6`}>
+        <div className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">
+          Chapter 01
+        </div>
+        <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">Framework overview</h2>
+        <p className="mt-3 text-sm leading-7 text-slate-300">
+          The SNR framework is a support-and-resistance method built entirely on candle{" "}
+          <strong className="text-white">closing prices</strong>. Every key level in the system is a
+          close: the close of a candle that completes a two-candle formation, the close of a second
+          same-direction candle, or a close that breaks a previous level. Because levels are closes,
+          they are exact prices — not zones of uncertainty — and they can be marked precisely with
+          the magnet tool on a line chart.
+        </p>
+        <p className="mt-3 text-sm leading-7 text-slate-300">
+          The framework is instrument-agnostic. It applies to gold (XAUUSD), currency pairs, indices
+          and crypto. Gold is the primary instrument for this study because its price action is
+          clean once the levels are understood, but the same levels work on any market.
+        </p>
+        <p className="mt-3 text-sm leading-7 text-slate-300">
+          The method is approximately <strong className="text-white">95% SNR and 5% liquidity</strong>.
+          The liquidity component is limited to session liquidity and previous-period extremes
+          (previous day, week and month highs and lows). No inducement concepts are used.
+        </p>
+        <div className="mt-4 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 text-xs leading-6 text-cyan-100">
+          <strong>Core principle:</strong> almost every swing high and swing low — the high of the
+          month, the high of the week, the high of the day — is made on one of these closing-price
+          formations. Reversal points are not random; they are printed at closes.
+        </div>
+      </section>
+
+      {/* 02 Timeframes */}
+      <section id="timeframes" className={`${card} scroll-mt-6`}>
+        <div className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">
+          Chapter 02
+        </div>
+        <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">The five timeframes</h2>
+        <p className="mt-3 text-sm leading-7 text-slate-300">
+          The framework uses exactly five timeframes. No custom timeframes are added, and lower
+          timeframes (M1, M5, M15) are removed from the chart. Lower timeframes are noisy: inside a
+          single higher-timeframe candle there can be multiple countertrend breakouts that fail
+          because price is still travelling from one higher-timeframe level to the next. The lower
+          timeframes are used only for entries and refinement — never for direction.
+        </p>
+        <div className="mt-5 grid gap-3 md:grid-cols-2">
+          <div className="rounded-xl border border-emerald-700/50 bg-emerald-950/20 p-4">
+            <h3 className="text-sm font-bold text-emerald-300">Direction — Monthly · Weekly · Daily</h3>
+            <p className="mt-2 text-xs leading-6 text-slate-300">
+              Direction is determined on the three highest timeframes. A daily bearish candle, for
+              example, is a single candle travelling from a daily resistance to a daily support.
+              Lower-timeframe bullish breakouts inside that candle are countertrend noise, not
+              reversals. Storylines (later chapters) are read on these three timeframes only.
+            </p>
+          </div>
+          <div className="rounded-xl border border-cyan-700/50 bg-cyan-950/20 p-4">
+            <h3 className="text-sm font-bold text-cyan-300">Confirmation &amp; entry — H4 · H1</h3>
+            <p className="mt-2 text-xs leading-6 text-slate-300">
+              Entries come from H4 and H1. These timeframes refine higher-timeframe zones into
+              precise trigger levels. A confirmation setup on H4/H1 occurs almost daily. H4 candle
+              closes are the key intraday decision points.
+            </p>
+          </div>
+        </div>
+        <p className="mt-4 text-sm leading-7 text-slate-300">
+          The five timeframes are the standard set available on MT4, so the full framework can be
+          traded from a phone. Simplicity is deliberate: mastering five timeframes removes the need
+          for a multi-monitor setup.
+        </p>
+      </section>
+
+      {/* 03 Line chart */}
+      <section id="line-chart" className={`${card} scroll-mt-6`}>
+        <div className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">
+          Chapter 03
+        </div>
+        <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">
+          Closing prices &amp; the line chart
+        </h2>
+        <p className="mt-3 text-sm leading-7 text-slate-300">
+          SNR levels are closing prices, so the primary chart is the <strong className="text-white">line chart</strong> —
+          which prints only closes. On a line chart, a bullish candle followed by a bearish candle
+          prints a ∧ peak; a bearish candle followed by a bullish candle prints a ∨ trough. The
+          formations are visible at a glance, and the magnet tool snaps the level line directly to
+          the close.
+        </p>
+        <p className="mt-3 text-sm leading-7 text-slate-300">
+          If switching between line and candle charts is inconvenient, a moving average with length
+          set to <strong className="text-white">1</strong> overlaid on the candle chart reproduces the
+          line chart exactly. This is a practice aid: with time, the formations can be spotted
+          directly on candles without the overlay.
+        </p>
+        <div className="mt-4 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-6 text-amber-200">
+          <strong>Common error:</strong> marking a level at a wick extreme or an opening price. A
+          wick is not a close. The line chart prints only closes — if a mark does not sit on the
+          line, it is not an SNR level.
+        </div>
+      </section>
+
+      {/* 04 Key levels */}
+      <section id="levels" className={`${card} scroll-mt-6`}>
+        <div className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">
+          Chapter 04
+        </div>
+        <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">Key levels — the units</h2>
+        <p className="mt-3 text-sm leading-7 text-slate-300">
+          There are seven key-level units. Each is a closing price. The names are secondary — the
+          logic is what matters: a peak close is resistance, a trough close is support, and a broken
+          close flips polarity.
+        </p>
+        <div className="mt-5 space-y-4">
+          {LEVELS.map((l) => (
+            <article key={l.id} className="rounded-xl border border-slate-800 bg-[#090f17] p-4 sm:p-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">
+                  Level {l.number}
+                </span>
+                <span className="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] text-slate-400">
+                  {l.formation}
+                </span>
+              </div>
+              <h3 className="mt-2 text-base font-bold text-white">{l.title}</h3>
+              <p className="mt-2 text-sm leading-7 text-slate-300">{l.definition}</p>
+              <div className="mt-3 grid gap-3 md:grid-cols-3">
+                <div className="rounded-lg border border-slate-800 bg-[#0d141e] p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">How to mark it</p>
+                  <p className="mt-1 text-xs leading-6 text-slate-400">{l.mark}</p>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-[#0d141e] p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Expected behaviour</p>
+                  <p className="mt-1 text-xs leading-6 text-slate-400">{l.behaviour}</p>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-[#0d141e] p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">Caution</p>
+                  <p className="mt-1 text-xs leading-6 text-slate-400">{l.caution}</p>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {/* 05 Refinement */}
+      <section id="refinement" className={`${card} scroll-mt-6`}>
+        <div className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">
+          Chapter 05
+        </div>
+        <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">The refinement workflow</h2>
+        <p className="mt-3 text-sm leading-7 text-slate-300">
+          A higher-timeframe level is the context; a lower-timeframe level inside it is the entry.
+          Entering directly at the higher-timeframe level means accepting a wider stop and more
+          drawdown for the same target. Refinement exists to make the entry precise. Work through
+          the steps in order — {done} of {REFINEMENT_STEPS.length} reviewed.
+        </p>
+        <div className="mt-5 space-y-3">
+          {REFINEMENT_STEPS.map((s, i) => (
+            <article key={s.title} className="flex gap-3 rounded-xl border border-slate-800 bg-[#090f17] p-4">
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={!!checked[i]}
+                aria-label={`Mark step ${i + 1} reviewed: ${s.title}`}
+                onClick={() => setChecked((v) => ({ ...v, [i]: !v[i] }))}
+                className={`mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded border ${
+                  checked[i]
+                    ? "border-emerald-400 bg-emerald-500 text-slate-950"
+                    : "border-slate-600 text-transparent"
+                }`}
+              >
+                <Check className="h-4 w-4" />
+              </button>
+              <div>
+                <p className="font-mono text-xs text-cyan-400">{String(i + 1).padStart(2, "0")}</p>
+                <h3 className="mt-1 text-sm font-bold text-white">{s.title}</h3>
+                <p className="mt-1 text-xs leading-6 text-slate-400">{s.body}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+        <button
+          onClick={() => setChecked({})}
+          className="mt-4 inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white"
+        >
+          <RotateCcw className="h-4 w-4" /> Reset checklist
+        </button>
+        <div className="mt-4 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 text-xs leading-6 text-cyan-100">
+          <strong>Refinement rule:</strong> the refined level must sit inside or above the
+          higher-timeframe zone — never below it. A level below the zone is not a refinement of that
+          zone.
+        </div>
+      </section>
+
+      {/* 06 Risk */}
+      <section id="risk" className={`${card} scroll-mt-6`}>
+        <div className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">
+          Chapter 06
+        </div>
+        <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">Risk management</h2>
+        <div className="mt-4 grid gap-3 md:grid-cols-3">
+          <div className="rounded-xl border border-slate-800 bg-[#090f17] p-4">
+            <p className="text-xs uppercase tracking-wider text-slate-500">Stop loss</p>
+            <p className="mt-2 text-sm font-semibold text-white">20–25 pips from the refined level</p>
+            <p className="mt-1 text-xs leading-6 text-slate-400">
+              The stop is placed beyond the refined level. 25 pips is the safe default — it keeps
+              the trade alive through normal drawdown from the zone.
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-[#090f17] p-4">
+            <p className="text-xs uppercase tracking-wider text-slate-500">Targets</p>
+            <p className="mt-2 text-sm font-semibold text-white">100–150+ pips on higher-timeframe trades</p>
+            <p className="mt-1 text-xs leading-6 text-slate-400">
+              Higher-timeframe levels produce large reactions. Closing at 20–30 pips wastes the
+              trade — the target is set by the next key level, not by a fixed small number.
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-[#090f17] p-4">
+            <p className="text-xs uppercase tracking-wider text-slate-500">Drawdown tolerance</p>
+            <p className="mt-2 text-sm font-semibold text-white">Do not manage the trade by drawdown</p>
+            <p className="mt-1 text-xs leading-6 text-slate-400">
+              A 20–25 pip adverse move is normal inside a higher-timeframe zone. The stop and target
+              are defined by the levels, not by intraday discomfort.
+            </p>
+          </div>
+        </div>
+        <p className="mt-4 text-sm leading-7 text-slate-300">
+          On gold, 100 pips can be reached in one or two hours. The risk model is therefore
+          asymmetric: a small, fixed stop against a large, level-defined target. Later chapters
+          cover high-, medium- and low-risk setup variants and how much to risk on each.
+        </p>
+      </section>
+
+      {/* 07 Data */}
+      <section id="data" className={`${card} scroll-mt-6`}>
+        <div className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">
+          Chapter 07
+        </div>
+        <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">Data &amp; broker notes</h2>
+        <p className="mt-3 text-sm leading-7 text-slate-300">
+          Because levels are closing prices, the data feed matters. Different brokers close H4
+          candles at different times — some at 1–5–9–13–17–21, others at 2–6–10–14–18–22 — which
+          changes the closes and therefore the levels. For gold, the feed closest to MT4 is used for
+          analysis. For MT4 execution, IC Markets and RoboForex are used. For forex pairs, OANDA is
+          accurate; for gold it is not, because its H4 candles differ from MT4.
+        </p>
+        <div className="mt-4 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-6 text-amber-200">
+          <strong>Rule:</strong> always mark levels on closing prices from a feed consistent with
+          your execution broker. If the analysis feed and the execution feed close candles
+          differently, the levels will not match.
+        </div>
+      </section>
+
+      {/* 08 Liquidity */}
+      <section id="liquidity" className={`${card} scroll-mt-6`}>
+        <div className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">
+          Chapter 08
+        </div>
+        <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">The liquidity component</h2>
+        <p className="mt-3 text-sm leading-7 text-slate-300">
+          The framework is approximately 95% SNR and 5% liquidity. The liquidity component is
+          deliberately narrow: session liquidity, the previous day high and low, the previous week
+          high and low, and the previous month high and low. These are the only liquidity references
+          used. Inducement concepts are not used. Liquidity sits above or below key levels as
+          context for where price is likely to travel before reacting.
+        </p>
+      </section>
+
+      {/* 09 Worked examples */}
+      <section id="examples" className={`${card} scroll-mt-6`}>
+        <div className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">
+          Chapter 09
+        </div>
+        <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">Worked examples</h2>
+        <p className="mt-3 text-sm leading-7 text-slate-300">
+          Each example below recreates a chart scenario step by step. Read the steps in order, then
+          check the chart. All candles are synthetic and plotted after the fact — they demonstrate
+          the marking and refinement logic, not live prices. Use this section for revision: cover
+          the outcome, work through the steps, then compare.
+        </p>
+
+        <div className="mt-5 flex flex-wrap gap-2">
+          {EXAMPLES.map((ex, i) => (
+            <button
+              key={ex.id}
+              type="button"
+              onClick={() => setActiveExample(i)}
+              aria-pressed={activeExample === i}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                activeExample === i
+                  ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
+                  : "border-slate-800 text-slate-400 hover:border-slate-600 hover:text-slate-200"
+              }`}
+            >
+              {ex.title.split(" — ")[0]}
+            </button>
+          ))}
+        </div>
+
+        <article key={example.id} className="mt-5 rounded-xl border border-slate-800 bg-[#090f17] p-4 sm:p-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-base font-bold text-white">{example.title}</h3>
+            <span className="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] text-slate-400">
+              {example.timeframe}
+            </span>
+          </div>
+          <ol className="mt-4 space-y-3">
+            {example.steps.map((step, i) => (
+              <li key={i} className="flex gap-3">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 font-mono text-[11px] font-bold text-emerald-300">
+                  {i + 1}
+                </span>
+                <p className="text-sm leading-7 text-slate-300">{step}</p>
+              </li>
+            ))}
+          </ol>
+          <figure className="mt-5">
+            <SnrChart kind={example.kind} />
+            <figcaption className="mt-3 text-xs leading-6 text-slate-400">
+              <strong className="text-slate-300">Outcome: </strong>
+              {example.outcome}
+            </figcaption>
+          </figure>
+        </article>
+      </section>
+
+      {/* 10 Backtesting examples */}
+      <section id="backtests" className={`${card} scroll-mt-6`}>
+        <div className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">
+          Chapter 10
+        </div>
+        <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">Backtesting examples</h2>
+        <p className="mt-3 text-sm leading-7 text-slate-300">
+          Backtesting sessions are covered in later videos. Each backtest will be added here as a
+          worked example in the same format: the higher-timeframe level, the refinement chain, the
+          entry, stop and target, and the outcome — so the narrator's analysis can be revised
+          alongside the theory.
+        </p>
+        <div className="mt-4 rounded-xl border border-dashed border-slate-700 bg-[#090f17] p-5">
+          <div className="flex items-center gap-2 text-sm font-semibold text-slate-300">
+            <BookOpenCheck className="h-4 w-4 text-emerald-400" />
+            Backtest examples — pending future sessions
+          </div>
+          <ul className="mt-3 space-y-2 text-xs leading-6 text-slate-400">
+            <li>· Backtest 01 — pending (next video)</li>
+            <li>· Backtest 02 — pending</li>
+            <li>· Backtest 03 — pending</li>
+          </ul>
+          <p className="mt-3 text-xs leading-6 text-slate-500">
+            When a backtesting video is provided, each session will be recreated here with the same
+            step-by-step structure as the worked examples above.
+          </p>
+        </div>
+      </section>
+
+      {/* 11 Practice */}
+      <section id="practice" className={`${card} scroll-mt-6`}>
+        <div className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">
+          Chapter 11
+        </div>
+        <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">Practice protocol</h2>
+        <p className="mt-3 text-sm leading-7 text-slate-300">
+          The basics are only useful once they can be seen instantly on any chart. Before moving to
+          the next chapter, complete the following drill on your own charts:
+        </p>
+        <ol className="mt-4 space-y-3">
+          {[
+            "Switch to the line chart (or the MA-1 overlay) on the weekly timeframe.",
+            "Mark 50 ∧ resistances and 50 ∨ supports. For each, note whether price tapped, bounced or broke the close.",
+            "Mark 50 open-close levels. For each, note the direction of the two candles and the reaction at the second close.",
+            "Mark 50 RBS and SBR flips. For each, confirm the break was a close beyond the level, then note the retest reaction.",
+            "For every level, check whether it was fresh (never tested) or used (tested before). Used levels hold less often.",
+            "Send the marked charts for review. Do not move to trend lines, storylines or decision points until the levels are automatic.",
+          ].map((step, i) => (
+            <li key={i} className="flex gap-3 rounded-xl border border-slate-800 bg-[#090f17] p-4">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 font-mono text-xs font-bold text-emerald-300">
+                {i + 1}
+              </span>
+              <p className="text-sm leading-7 text-slate-300">{step}</p>
+            </li>
+          ))}
+        </ol>
+        <div className="mt-5 flex gap-3 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 text-xs leading-6 text-cyan-100">
+          <ShieldAlert className="h-4 w-4 shrink-0" />
+          <p>
+            This chapter is educational, not financial advice. No key level guarantees a reaction,
+            profit or limited loss; stops can slip, and market conditions change. Backtest the
+            framework across a meaningful sample before trading it live.
+          </p>
+        </div>
+      </section>
+
+      {/* References */}
+      <section className={card}>
+        <h2 className="text-lg font-bold text-white">References &amp; further reading</h2>
+        <p className="mt-2 text-xs leading-6 text-slate-400">
+          The examples above are original illustrations. The following references explain the
+          underlying tools and terminology; conventions can differ between sources.
+        </p>
+        <ul className="mt-4 space-y-3">
+          {[
+            ["TradingView · Volume Profile basic concepts", "https://www.tradingview.com/support/solutions/43000502040-volume-profile-indicators-basic-concepts/"],
+            ["Fidelity · Fibonacci retracement", "https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide/fibonacci-retracement"],
+            ["VeloTrade · Fair value gaps", "https://velotrade.com/blog/fair-value-gap"],
+            ["HowToTrade · OTE terminology", "https://howtotrade.com/blog/optimal-trade-entry-ict/"],
+            ["EBC · Market structure and trend reversals", "https://www.ebc.com/forex/how-to-spot-trend-reversals-using-forex-market-structure"],
+          ].map(([title, url]) => (
+            <li key={url}>
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 text-xs font-semibold text-cyan-300 hover:text-white"
+              >
+                {title}
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Footer nav */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <a
+          href="/admin/strategy/range-to-trigger"
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-700 px-4 py-2.5 text-xs font-semibold text-slate-300 hover:border-slate-500"
+        >
+          <ArrowRight className="h-3.5 w-3.5 rotate-180" /> Previous strategy
+        </a>
+        <a
+          href="/admin/journal"
+          className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-4 py-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/10"
+        >
+          <Crosshair className="h-3.5 w-3.5" /> Log an SNR backtest in the journal
+        </a>
+      </div>
+
+      <div className="flex items-start gap-2 rounded-xl border border-slate-800 bg-[#090f17] p-4 text-xs leading-6 text-slate-500">
+        <Info className="mt-0.5 h-4 w-4 shrink-0" />
+        <p>
+          Chapter 1 covers the SNR foundations only. Trend lines, storylines, decision points,
+          entry models and backtesting sessions are added as later chapters when the corresponding
+          videos are provided.
+        </p>
+      </div>
+    </div>
+  );
+}

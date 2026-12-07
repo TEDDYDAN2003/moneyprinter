@@ -3,7 +3,8 @@ export type StrategyFamily =
   | "Volume Profile Strategy"
   | "Liquidity Sweep Strategy"
   | "Moving Average Strategy"
-  | "Range-to-Trigger Strategy";
+  | "Range-to-Trigger Strategy"
+  | "SNR Strategy";
 
 export interface StrategyDefinition {
   id: string;
@@ -210,6 +211,56 @@ export const STRATEGY_CATALOG: StrategyDefinition[] = [
   },
   { id: "rtt-long-v1", family: "Range-to-Trigger Strategy", label: "Range-to-Trigger v1 — Long", shortLabel: "RTT v1 · Long", href: "/admin/strategy/range-to-trigger", accentHex: "#10b981" },
   { id: "rtt-short-v1", family: "Range-to-Trigger Strategy", label: "Range-to-Trigger v1 — Short", shortLabel: "RTT v1 · Short", href: "/admin/strategy/range-to-trigger?direction=bearish", accentHex: "#fb7185" },
+
+  // 6. SNR Strategy (/admin/strategy/snr-strategy)
+  {
+    id: "snr-resistance",
+    family: "SNR Strategy",
+    label: "SNR — ∧ Resistance (Bullish + Bearish Close)",
+    shortLabel: "SNR · ∧ Resistance",
+    href: "/admin/strategy/snr-strategy",
+    accentHex: "#fb7185",
+  },
+  {
+    id: "snr-support",
+    family: "SNR Strategy",
+    label: "SNR — ∨ Support (Bearish + Bullish Close)",
+    shortLabel: "SNR · ∨ Support",
+    href: "/admin/strategy/snr-strategy",
+    accentHex: "#34d399",
+  },
+  {
+    id: "snr-rbs",
+    family: "SNR Strategy",
+    label: "SNR — RBS (Resistance Broken → Support)",
+    shortLabel: "SNR · RBS",
+    href: "/admin/strategy/snr-strategy",
+    accentHex: "#22d3ee",
+  },
+  {
+    id: "snr-sbr",
+    family: "SNR Strategy",
+    label: "SNR — SBR (Support Broken → Resistance)",
+    shortLabel: "SNR · SBR",
+    href: "/admin/strategy/snr-strategy",
+    accentHex: "#fbbf24",
+  },
+  {
+    id: "snr-open-close",
+    family: "SNR Strategy",
+    label: "SNR — Open-Close Level (Two Same-Direction Closes)",
+    shortLabel: "SNR · Open-Close",
+    href: "/admin/strategy/snr-strategy",
+    accentHex: "#a78bfa",
+  },
+  {
+    id: "snr-refinement",
+    family: "SNR Strategy",
+    label: "SNR — HTF Zone Refined to H4/H1 Entry",
+    shortLabel: "SNR · Refinement",
+    href: "/admin/strategy/snr-strategy",
+    accentHex: "#10b981",
+  },
 ];
 
 export const STRATEGY_FAMILIES: StrategyFamily[] = [
@@ -218,6 +269,7 @@ export const STRATEGY_FAMILIES: StrategyFamily[] = [
   "Liquidity Sweep Strategy",
   "Moving Average Strategy",
   "Range-to-Trigger Strategy",
+  "SNR Strategy",
 ];
 
 export const BACKTEST_TIMEFRAMES = [
