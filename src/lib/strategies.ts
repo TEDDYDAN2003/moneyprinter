@@ -253,6 +253,9 @@ export const STRATEGY_CATALOG: StrategyDefinition[] = [
     href: "/admin/strategy/snr-strategy",
     accentHex: "#a78bfa",
   },
+  { id: "snr-trend-continuation", family: "SNR Strategy", label: "SNR — Key Level + Continuation Trend Line", shortLabel: "SNR · TL Continuation", href: "/admin/strategy/snr-strategy#trend-lines", accentHex: "#22d3ee" },
+  { id: "snr-trend-break-retest", family: "SNR Strategy", label: "SNR — Key Level + Trend-Line Break & Retest", shortLabel: "SNR · TL Break / Retest", href: "/admin/strategy/snr-strategy#trend-lines", accentHex: "#a78bfa" },
+  { id: "snr-trend-reversal", family: "SNR Strategy", label: "SNR — Key Level + Reversal Trend Line", shortLabel: "SNR · TL Reversal", href: "/admin/strategy/snr-strategy#trend-lines", accentHex: "#f59e0b" },
   {
     id: "snr-refinement",
     family: "SNR Strategy",
