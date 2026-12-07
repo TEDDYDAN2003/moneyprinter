@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { SnrChart, type SnrExampleKind } from "@/components/SnrChart";
 import { PartTwoLessons, PartTwoExample, PART_TWO_EXAMPLES } from "@/components/SnrPartTwo";
+import { PartThreeLessons, PartThreeExample, PART_THREE_EXAMPLES } from "@/components/SnrPartThree";
 
 const card = "rounded-2xl border border-slate-800 bg-[#0d141e] p-5 sm:p-7";
 
@@ -27,8 +28,11 @@ const TOC = [
   { id: "liquidity", label: "08 · The liquidity component" },
   { id: "trend-lines", label: "09 · Trend-line confluence" },
   { id: "timing", label: "10 · Session timing" },
-  { id: "examples", label: "11 · Worked examples & backtests" },
-  { id: "practice", label: "12 · Practice protocol" },
+  { id: "storylines", label: "11 · Storylines & direction" },
+  { id: "obstacles", label: "12 · Obstacles & conflicting direction" },
+  { id: "decision-points", label: "13 · Decision points & confluence" },
+  { id: "examples", label: "14 · Worked examples & backtests" },
+  { id: "practice", label: "15 · Practice protocol" },
 ] as const;
 
 interface LevelDef {
@@ -201,7 +205,7 @@ const EXAMPLES: WorkedExample[] = [
       "Price returns into the daily open-close level and bounces.",
       "Drop to H4. There is a second open-close level very close to the daily level — refine to it.",
       "Drop to H1. There is a third open-close level inside the same area.",
-      "Price taps the H4 level first, then the H1 level, and bounces from each. Each refinement is a valid entry inside the daily zone.",
+      "Price taps the H4 level first, then the H1 level, and bounces from each. These are illustrative reactions, not automatically valid entries.",
     ],
     outcome: "Long from the refined H4/H1 open-close levels inside the daily open-close zone. One daily level, three precise entries.",
   },
@@ -244,7 +248,7 @@ const REFINEMENT_STEPS = [
   },
   {
     title: "Drop to the next timeframe down",
-    body: "Move from monthly to weekly, weekly to daily, daily to H4, or H4 to H1. Look for a key level inside the higher-timeframe zone. Look for a meaningful lower-timeframe level within the relevant higher-timeframe area; location depends on the setup and direction.",
+    body: "Move from monthly to weekly, weekly to daily, daily to H4, or H4 to H1. Look for a meaningful lower-timeframe level within the relevant higher-timeframe area; location depends on the setup and direction.",
   },
   {
     title: "Refine again if needed",
@@ -275,7 +279,7 @@ export default function SnrStrategyPage() {
             Price action · strategy study
           </span>
           <span className="rounded-full border border-cyan-500/20 px-3 py-1 text-[10px] uppercase tracking-wider text-cyan-300">
-            Parts 1–2 · Foundations & confluence
+            Parts 1–3 · Levels, confluence & direction
           </span>
         </div>
         <h1 className="mt-5 text-3xl font-bold tracking-tight text-white sm:text-4xl">
@@ -285,7 +289,7 @@ export default function SnrStrategyPage() {
           A five-timeframe framework for identifying key levels from candle closing prices, refining
           higher-timeframe zones into precise entries, and managing risk around them. This chapter
           covers the framework, the key-level units, the refinement workflow and worked examples.
-          Part 2 adds trend-line confluence and session timing. Direction (storylines), decision points and the full confirmation-entry model are covered later.
+          Part 2 adds trend-line confluence and timing; Part 3 develops direction, storylines and obstacles. Decision-point and complete confirmation-entry rules are deferred by the presenter.
         </p>
         <div className="mt-6 grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-slate-800 bg-[#090f17] p-4">
@@ -341,9 +345,7 @@ export default function SnrStrategyPage() {
           (previous day, week and month highs and lows). No inducement concepts are used.
         </p>
         <div className="mt-4 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 text-xs leading-6 text-cyan-100">
-          <strong>Core principle:</strong> almost every swing high and swing low — the high of the
-          month, the high of the week, the high of the day — is made on one of these closing-price
-          formations. Reversal points are not random; they are printed at closes.
+          <strong>Core principle:</strong> the presenter looks for closing-price formations near swing highs and lows. This is a working hypothesis, not a guarantee that a level will hold or a reversal will occur.
         </div>
       </section>
 
@@ -367,7 +369,7 @@ export default function SnrStrategyPage() {
               Direction is determined on the three highest timeframes. A daily bearish candle, for
               example, is a single candle travelling from a daily resistance to a daily support.
               Lower-timeframe bullish breakouts inside that candle are countertrend noise, not
-              reversals. Storylines (later chapters) are read on these three timeframes only.
+              reversals. Storylines are read on these three timeframes only; see the direction model below.
             </p>
           </div>
           <div className="rounded-xl border border-cyan-700/50 bg-cyan-950/20 p-4">
@@ -555,16 +557,17 @@ export default function SnrStrategyPage() {
       </section>
 
       <PartTwoLessons />
+      <PartThreeLessons />
 
       {/* Shared worked-example and backtest library */}
       <section id="examples" className={`${card} scroll-mt-6`}>
         <div className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">
-          Examples · Parts 1–2
+          Examples · Parts 1–3
         </div>
         <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">Worked examples &amp; video backtests</h2>
         <p className="mt-3 text-sm leading-7 text-slate-300">
           Each example below recreates a chart scenario step by step. Read the steps in order, then
-          check the chart. Part 2 examples are linked to their source segments and appended to the same library. Candles are simplified, synthetic reconstructions informed by the video frames and narration, not recovered historical OHLC or verified trades. Do not infer exact fills or stops from them.
+          check the chart. Part 2 and Part 3 examples are linked to their source segments and appended to the same library. Candles are simplified, synthetic reconstructions informed by the video frames and narration, not recovered historical OHLC or verified trades. Do not infer exact fills or stops from them.
         </p>
 
         <div className="mt-5 flex flex-wrap gap-2">
@@ -585,6 +588,9 @@ export default function SnrStrategyPage() {
           ))}
           {PART_TWO_EXAMPLES.map((ex, i) => (
             <button key={ex.title} type="button" onClick={() => setActiveExample(EXAMPLES.length + i)} aria-pressed={activeExample === EXAMPLES.length + i} className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${activeExample === EXAMPLES.length + i ? "border-cyan-500 bg-cyan-500/15 text-cyan-300" : "border-slate-800 text-slate-400 hover:border-slate-600 hover:text-slate-200"}`}>Part 2 · {i + 1}</button>
+          ))}
+          {PART_THREE_EXAMPLES.map((ex, i) => (
+            <button key={ex.title} type="button" onClick={() => setActiveExample(EXAMPLES.length + PART_TWO_EXAMPLES.length + i)} aria-pressed={activeExample === EXAMPLES.length + PART_TWO_EXAMPLES.length + i} className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${activeExample === EXAMPLES.length + PART_TWO_EXAMPLES.length + i ? "border-amber-500 bg-amber-500/15 text-amber-300" : "border-slate-800 text-slate-400 hover:border-slate-600 hover:text-slate-200"}`}>Part 3 · {i + 1}</button>
           ))}
         </div>
 
@@ -612,13 +618,13 @@ export default function SnrStrategyPage() {
               {example.outcome}
             </figcaption>
           </figure>
-        </article> : <PartTwoExample index={activeExample - EXAMPLES.length} />}
+        </article> : activeExample < EXAMPLES.length + PART_TWO_EXAMPLES.length ? <PartTwoExample index={activeExample - EXAMPLES.length} /> : <PartThreeExample index={activeExample - EXAMPLES.length - PART_TWO_EXAMPLES.length} />}
       </section>
 
       {/* 11 Practice */}
       <section id="practice" className={`${card} scroll-mt-6`}>
         <div className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">
-          Chapter 12
+          Chapter 15
         </div>
         <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">Practice protocol</h2>
         <p className="mt-3 text-sm leading-7 text-slate-300">
@@ -632,6 +638,8 @@ export default function SnrStrategyPage() {
             "Mark 50 open-close levels. For each, note the direction of the two candles and the reaction at their junction.",
             "Mark 50 RBS and SBR flips. For each, confirm the break was a close beyond the level, then note the retest reaction.",
             "Record whether a level has been tested before. The presenter still considers previously used levels; freshness alone does not decide validity.",
+            "At each monthly, weekly and daily close, record the rejection, one-timeframe-lower structure break, date and confirmed or provisional storyline. Do not use an unfinished higher-timeframe candle as a completed close.",
+            "Map the next lower-timeframe obstacle and first realistic target. Record whether a proposed entry is aligned or counter to the daily and weekly storylines.",
             "On H1, mark session reference times for the historical date and identify the key level before seeking a meaningful H4/H1 trend line.",
             "First study historical examples; then use replay with future candles hidden. Record every setup, including misses, stop-outs, costs and no-trades, before evaluating performance.",
           ].map((step, i) => (
@@ -664,6 +672,7 @@ export default function SnrStrategyPage() {
           {[
             ["MR.R · Alchemist SNR Part 1", "https://www.youtube.com/watch?v=Bwktah4s79k"],
             ["MR.R · Alchemist SNR Part 2", "https://www.youtube.com/watch?v=lqlkspVKt7s"],
+            ["MR.R · Alchemist SNR Part 3", "https://www.youtube.com/watch?v=CH9iW5caHHk"],
           ].map(([title, url]) => (
             <li key={url}>
               <a
@@ -699,7 +708,7 @@ export default function SnrStrategyPage() {
       <div className="flex items-start gap-2 rounded-xl border border-slate-800 bg-[#090f17] p-4 text-xs leading-6 text-slate-500">
         <Info className="mt-0.5 h-4 w-4 shrink-0" />
         <p>
-          Parts 1–2 cover foundations, trend-line confluence and the presenter’s chart reviews. Storylines, decision points and the complete confirmation entry model remain for later lessons.
+          Parts 1–3 cover levels, trend-line confluence, storylines and introductory obstacles. Detailed decision-point filtering and the complete confirmation-entry model remain for later lessons.
         </p>
       </div>
     </div>

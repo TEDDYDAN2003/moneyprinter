@@ -11,7 +11,7 @@ export const PART_TWO_EXAMPLES: Study[] = [
     steps: [
       "Start with the weekly SBR: an earlier support has been broken and is now a potential resistance. The presenter still considers this level although it has already been touched.",
       "Move to H4 and identify the left-shoulder resistance in the same higher-timeframe area; this is the refinement, not an independent directional forecast.",
-      "On the closing-price chart, check for a trend line converging with that H4 level. The weekly context was bearish, but the full storyline method is taught later.",
+      "On the closing-price chart, check for a trend line converging with that H4 level. The weekly context was bearish, but the storyline framework is developed in Part 3.",
       "Review the subsequent rejection and decline. Treat the convergence as confluence with the level, not as proof that a short must succeed."
     ],
     outcome: "The narrator points to the day's decline from the weekly/H4 area; he does not establish exact executed entry, stop or target prices in this explanation.",
@@ -93,7 +93,7 @@ export function PartTwoLessons() {
     <section id="trend-lines" className={card}>
       <p className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-emerald-400">Part 2 · Confluence</p>
       <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">Trend lines: subordinate to the key level</h2>
-      <p className="mt-3 text-sm leading-7 text-slate-300">The hierarchy is higher-timeframe context → key level → refinement → timing → trend-line confluence. Mark the level first; do not manufacture a level to justify a line. Trend lines are secondary, and a good key level is not automatically invalid because no line is present. Direction via storylines and decision points is deferred to a later lesson.</p>
+      <p className="mt-3 text-sm leading-7 text-slate-300">The hierarchy is higher-timeframe context → key level → refinement → timing → trend-line confluence. Mark the level first; do not manufacture a level to justify a line. Trend lines are secondary, and a good key level is not automatically invalid because no line is present. Part 3 adds the storyline direction framework; detailed decision-point rules are deferred.</p>
       <div className="mt-4 grid gap-3 md:grid-cols-2">{[
         ["Continuation", "Connect meaningful closing-price swings supporting the established move. In a rising trend look beneath price; in a falling trend look above it. Repeatedly respected lines are useful to the presenter; a third touch alone is not a complete entry rule."],
         ["Break and retest", "A line previously respected as support may become resistance after a break, or resistance may become support. The presenter favours this polarity flip when it aligns with a key level."],
