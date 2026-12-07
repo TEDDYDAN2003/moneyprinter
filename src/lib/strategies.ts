@@ -253,6 +253,7 @@ export const STRATEGY_CATALOG: StrategyDefinition[] = [
     href: "/admin/strategy/snr-strategy",
     accentHex: "#a78bfa",
   },
+  { id: "snr-h4-h1-confirmation", family: "SNR Strategy", label: "SNR — H4 Rejection + H1 Break Confirmation", shortLabel: "SNR · H4/H1 Confirmation", href: "/admin/strategy/snr-strategy#confirmation", accentHex: "#8b5cf6" },
   { id: "snr-storyline-aligned", family: "SNR Strategy", label: "SNR — Storyline-Aligned Entry", shortLabel: "SNR · Storyline Aligned", href: "/admin/strategy/snr-strategy#storylines", accentHex: "#34d399" },
   { id: "snr-storyline-pullback", family: "SNR Strategy", label: "SNR — Daily Storyline Pullback in Weekly Context", shortLabel: "SNR · Daily Pullback", href: "/admin/strategy/snr-strategy#obstacles", accentHex: "#38bdf8" },
   { id: "snr-obstacle-countertrend", family: "SNR Strategy", label: "SNR — Counter-Direction Obstacle Trade", shortLabel: "SNR · Obstacle", href: "/admin/strategy/snr-strategy#obstacles", accentHex: "#f59e0b" },
