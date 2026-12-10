@@ -15,3 +15,32 @@ result=buildRows([chart('X','WAITING',1,.1,{chartId:'a'}),chart('X','POTENTIAL_E
 assert.equal(result.length,1); assert.equal(result[0].group.status,'POTENTIAL_ENTRY'); assert.equal(result[0].chartCount,2);
 assert.equal(scope.exports.STALE_MS,15000);
 console.log('PASS: priority, potential recency, waiting, normalized proximity, stale-last, and duplicate-symbol reduction');
+const gaugeSource = fs.readFileSync('src/lib/monitoring/gauge.ts','utf8');
+const gaugeJs = ts.transpileModule(gaugeSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
+const gaugeScope={exports:{}}; vm.runInNewContext(gaugeJs,gaugeScope);
+const {gaugePosition} = gaugeScope.exports;
+const buyUp=gaugePosition('BUY',105,100,10), buyDown=gaugePosition('BUY',95,100,10);
+const sellDown=gaugePosition('SELL',95,100,10), sellUp=gaugePosition('SELL',105,100,10);
+assert.equal(buyUp.greenPercent,50); assert.equal(buyDown.redPercent,50);
+assert.equal(sellDown.greenPercent,50); assert.equal(sellUp.redPercent,50);
+assert.equal(gaugePosition('BUY',100,100,10).greenPercent,0);
+assert.equal(gaugePosition('BUY',100,100,10).redPercent,0);
+assert.equal(gaugePosition('BUY',125,100,10).greenPercent,100);
+assert.equal(gaugePosition('BUY',125,100,10).atrDistance,2.5);
+assert.equal(gaugePosition('BUY',125,100,10).isClipped,true);
+assert.equal(gaugePosition('BUY',125,100,0),null);
+assert.equal(gaugePosition('SELL',NaN,100,10),null);
+console.log('PASS: position gauge BUY/SELL sides, zero, capping, true distance and invalid data');
+const componentSource=fs.readFileSync('src/components/MonitoringPriceGauge.tsx','utf8');
+const componentJs=ts.transpileModule(componentSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+const componentScope={exports:{},require:(id)=>id==='@/lib/monitoring/gauge'?gaugeScope.exports:require(id)};
+vm.runInNewContext(componentJs,componentScope);
+const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
+for(const status of ['NORMAL','WAITING','POTENTIAL_ENTRY']) {
+  const group={...snapshot.groups[0],status};
+  const html=renderToStaticMarkup(React.createElement(componentScope.exports.MonitoringPriceGauge,{group,snapshot,formatPrice:v=>String(v)}));
+  assert.match(html,/role="meter"/); assert.match(html,/Bid vs controlling level/); assert.match(html,/Green alone is not a rejection/);
+}
+const inactive=renderToStaticMarkup(React.createElement(componentScope.exports.MonitoringPriceGauge,{group:null,snapshot,formatPrice:v=>String(v)}));
+assert.match(inactive,/unavailable/); assert.doesNotMatch(inactive,/role="meter"/);
+console.log('PASS: gauge renders for all three statuses and disabled when unavailable');
