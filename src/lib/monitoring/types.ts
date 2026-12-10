@@ -7,6 +7,7 @@ export interface Group {
   outer: number; inner: number; reactionExtreme: number | null; levels: Level[];
   distance: number; distanceAtr: number; advisory: Advisory;
 }
+export interface KeyTouchEvent { id: string; utc: number; serverTime: number; direction: MonitorDirection; touched: number; outer: number; label: string; members: string }
 export interface Snapshot {
   schema: 1; source: string; chartId: string; symbol: string; timeframe: string;
   account: { id: string; server: string; currency: string; balance: number; equity: number };
@@ -14,7 +15,7 @@ export interface Snapshot {
   bid: number; ask: number; tickSize: number; atr: number; brokerStops: number; brokerFreeze: number; daily: string; weekly: string;
   buyZone: { low: number; high: number } | null; sellZone: { low: number; high: number } | null;
   confirmedPlan: { side: MonitorDirection; entry: number; stop: number; target: number } | null;
-  groups: Group[]; fileUpdatedAt: number; stale: boolean;
+  groups: Group[]; keyTouchVersion?: number; keyTouchEvents?: KeyTouchEvent[]; fileUpdatedAt: number; stale: boolean;
 }
 export interface MonitorResponse { enabled: boolean; message: string; snapshots: Snapshot[]; checkedAt: number; rejected: number }
 export const STALE_MS = 15_000;
