@@ -12,7 +12,7 @@ assert.equal(collectKeyEvents([{...chart,keyTouchVersion:undefined}],99000,new S
 assert.equal(collectKeyEvents([chart],105000,new Set()).length,0);
 const events=collectKeyEvents([{...chart,keyTouchEvents:[ev,{...ev,id:'e-2',utc:101}]}],99000,new Set());
 assert.equal(events.length,2);assert.equal(events[0].symbol,'TESTUSD');
-const sc=fs.readFileSync('monitoring-bridge/key-alarm-v1_25/key_alarm.mqh','utf8');
+const sc=fs.readFileSync('monitoring-bridge/key_alarm.mqh','utf8');
 assert.match(sc,/i<3/); assert.match(sc,/buyLevels\[i\]/);assert.match(sc,/sellLevels\[i\]/);
 assert.doesNotMatch(sc,/weekState\.|dayState\.|setup\.entry|OrderSend\(|WebRequest\(/);
 assert.match(sc,/if\(!prior\)/); assert.match(sc,/KeyAlarmWasSeen/);

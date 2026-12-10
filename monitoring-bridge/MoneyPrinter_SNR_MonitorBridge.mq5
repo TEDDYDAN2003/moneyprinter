@@ -4,8 +4,8 @@
 //| Mechanical approximation of the MoneyPrinter / MR.R SNR lessons. |
 //+------------------------------------------------------------------+
 #property strict
-#property version "1.23"
-#property description "SNR v1.23 with optional local read-only Monitoring export. No trades."
+#property version "1.25"
+#property description "SNR v1.25 with local Monitoring, touched levels and key alerts. No trades."
 
 input group "Mechanical structure (all closes, no future bars)"
 input int    SwingLeft             = 2;     // older candles either side of swing
@@ -65,6 +65,7 @@ input double ManualDailySupport    = 0.0;  // optional user price; 0 = experimen
 input datetime ManualSupportOrigin = 0;    // broker-time source candle; 0 = midnight placeholder
 input bool   ShowObstacleEntries   = false; // initial state; toggle counter-daily ideas in header
 input int    TimerSeconds          = 2;
+input color  TouchedLevelColor     = C'205,0,120'; // touched key line and label
 input color  SupportColor          = C'20,125,85';  // H4 buy area
 input color  ResistanceColor       = C'190,55,60'; // H4 sell area
 input color  WeeklyLevelColor      = C'105,65,180'; // W1 support and resistance
@@ -1161,6 +1162,9 @@ void DrawPlan()
    ObjectSetInteger(0,profit,OBJPROP_SELECTABLE,false); ObjectSetInteger(0,loss,OBJPROP_SELECTABLE,false);
    ObjectSetInteger(0,profit,OBJPROP_HIDDEN,true); ObjectSetInteger(0,loss,OBJPROP_HIDDEN,true);
 }
+#include "touched_levels.mqh"
+#include "key_alarm.mqh"
+
 void Render(const MqlTick &tick)
 {
    datetime now=TimeCurrent(), right=now+PeriodSeconds(PERIOD_H4)*12;
@@ -1177,14 +1181,17 @@ void Render(const MqlTick &tick)
    ObjectDelete(0,MP+"H4_BUY_CENTER"); ObjectDelete(0,MP+"H4_SELL_CENTER");
    DrawPlan();
    UpdateAutoTrends();
+   TouchedValidate();
+   KeyAlarmValidate();
    BeginChartLabels();
    for(int i=0;i<3;i++)
    {
       string num=IntegerToString(i+1);
-      HLine("BUY_KEY_"+num,showBuy && buyLevels[i].valid?buyLevels[i].price:0,SupportColor,STYLE_DOT,buyLevels[i].origin);
-      HLine("SELL_KEY_"+num,showSell && sellLevels[i].valid?sellLevels[i].price:0,ResistanceColor,STYLE_DOT,sellLevels[i].origin);
-      ChartLevelLabel("BUY_KEY_"+num,"BUY CAND "+num+" "+buyLevels[i].tf+" "+buyLevels[i].kind,showBuy && buyLevels[i].valid?buyLevels[i].price:0,SupportColor,2,buyLevels[i].origin);
-      ChartLevelLabel("SELL_KEY_"+num,"SELL CAND "+num+" "+sellLevels[i].tf+" "+sellLevels[i].kind,showSell && sellLevels[i].valid?sellLevels[i].price:0,ResistanceColor,2,sellLevels[i].origin);
+      color buyCol=TouchedColor(1,buyLevels[i],SupportColor), sellCol=TouchedColor(-1,sellLevels[i],ResistanceColor);
+      HLine("BUY_KEY_"+num,showBuy && buyLevels[i].valid?buyLevels[i].price:0,buyCol,STYLE_DOT,buyLevels[i].origin);
+      HLine("SELL_KEY_"+num,showSell && sellLevels[i].valid?sellLevels[i].price:0,sellCol,STYLE_DOT,sellLevels[i].origin);
+      ChartLevelLabel("BUY_KEY_"+num,"BUY CAND "+num+" "+buyLevels[i].tf+" "+buyLevels[i].kind+(TouchedIs(1,buyLevels[i])?" / TOUCHED":""),showBuy && buyLevels[i].valid?buyLevels[i].price:0,buyCol,2,buyLevels[i].origin);
+      ChartLevelLabel("SELL_KEY_"+num,"SELL CAND "+num+" "+sellLevels[i].tf+" "+sellLevels[i].kind+(TouchedIs(-1,sellLevels[i])?" / TOUCHED":""),showSell && sellLevels[i].valid?sellLevels[i].price:0,sellCol,2,sellLevels[i].origin);
       string tf=i==0?"H1":(i==1?"H4":"D1");
       color col=i==0?TrendH1Color:(i==1?TrendH4Color:TrendDailyColor);
       ENUM_LINE_STYLE st=i==0?STYLE_SOLID:(i==1?STYLE_DASH:STYLE_DASHDOT);
@@ -1200,6 +1207,7 @@ void Render(const MqlTick &tick)
       ChartLevelLabel("AUTO_BUY_"+tf,"BUY "+tf+" TL NOW",ShowTrendlinePriceLabels?bp:0,col,0);
       ChartLevelLabel("AUTO_SELL_"+tf,"SELL "+tf+" TL NOW",ShowTrendlinePriceLabels?sp:0,col,0);
    }
+   TouchedDrawExtra();
    ObjectDelete(0,MP+"AUTO_TL_H1"); ObjectDelete(0,MP+"AUTO_TL_H4"); ObjectDelete(0,MP+"AUTO_TL_D1");
    ChartLevelLabel("AUTO_H1","",0,TrendH1Color,4); ChartLevelLabel("AUTO_H4","",0,TrendH4Color,4); ChartLevelLabel("AUTO_D1","",0,TrendDailyColor,4);
    ChartLevelLabel("W_SUP",tick.bid<weekState.support?"W1 support / PRICE BELOW":"W1 SUPPORT",weekState.support,WeeklyLevelColor,0,weekState.supportOrigin);
@@ -1214,7 +1222,7 @@ void Render(const MqlTick &tick)
    FlushChartLabels();
    PanelBackgroundBox();
    DrawControls();
-   TextLabel("HEAD","MONEYPRINTER SNR v1.23  |  LEVELS AND CONFIRMATION",DashboardY(),clrGold);
+   TextLabel("HEAD","MONEYPRINTER SNR v1.25  |  LEVELS AND CONFIRMATION",DashboardY(),clrGold);
    TextLabel("W","WEEKLY STORYLINE: "+StoryDirection(weekState),DashboardY()+18,clrWhite);
    TextLabel("WL","W1 support: "+(weekState.support>0?P(weekState.support):"--")+"   W1 resistance: "+(weekState.resistance>0?P(weekState.resistance):"--")+"  [purple dotted]",DashboardY()+36,C'205,185,255');
    TextLabel("D","DAILY STORYLINE: "+StoryDirection(dayState),DashboardY()+54,clrWhite);
@@ -1658,7 +1666,7 @@ int OnInit()
 {
    if(MonitoringClusterATR<=0 || MonitoringStopATR<=0 || MonitoringEntrySpreadMultiplier<0 || MonitoringEntryTicks<1 || MonitoringStopSpreadMultiplier<0 || MonitoringStopTicks<1 || MonitoringPotentialTTLSeconds<0 || MonitoringMaxQuoteAgeSeconds<1 || MonitoringMaxQuoteAgeSeconds>3600 || MonitoringPublishMs<250 || SwingLeft<1 || SwingRight<1 || SwingLeft>10 || SwingRight>10 || ParentHistory<50 || ZoneHistory<30 || MaxH1History<100 || ManualDailySupport<0 || ManualSupportOrigin<0 || AlertTouchTicks<0 || LiveRejectionATR<=0 || LiveRejectionMaxMinutes<0 || H4OCLLookback<4 || H4OCLLookback>1000 || ParentWickToleranceTicks<0 || ParentWickToleranceTicks>100 || ATRPeriod<2 || ZoneATRMultiplier<=0 || MinZoneTicks<=0 || StopATRBuffer<0 || MinimumRewardRisk<0 || PipSizeOverride<0 || MaxQuoteAgeSeconds<1 || RayDistanceATR<0 || TrendLookbackBars<20 || TrendLookbackBars>5000 || TrendConfluenceATR<=0 || TrendBreakTicks<0 || (BrokerUTCOffsetHours!=999.0 && (BrokerUTCOffsetHours< -12 || BrokerUTCOffsetHours>14)) || TrendMinContacts<2 || TrendMinContacts>64 || TrendOriginLookback<2 || TrendOriginLookback>500 || TrendOriginMoveATR<=0 || KeyLevelLookback<20 || KeyLevelLookback>2000 || KeyTouchATR<=0 || KeyFreshRetests<0 || ExtraLevelReactions<1 || ExtraLevelGapATR<=0 || ExtraMaxScoreGap<0 || LabelLeftPadding<0 || LabelTopReserve<0 || LabelRowHeight<14 || LabelRowHeight>50 || LabelGuideStart<80 || TimerSeconds<1 || PanelWidth<200 || PanelRight<0 || PanelTop<6 || WarnWeeklyAgeDays<1 || WarnDailyAgeDays<1 || (RequireRayConfluence && !ReadUserRays))
    { Print("MoneyPrinter SNR: invalid inputs"); return INIT_PARAMETERS_INCORRECT; }
-   ResetSetup(); tickSize=_Point; InitAlertState();
+   ResetSetup(); tickSize=_Point; InitAlertState(); TouchedInit(); KeyAlarmInit();
    g_panelExpanded=DashboardStartExpanded; g_showLabels=ShowChartLevelLabels; g_showAutoTL=AutoTrendlines; g_showObstacles=ShowObstacleEntries; candidateCacheValid=false; confirmedCacheTime=0;
    MonitorInit(); EventSetTimer(TimerSeconds); Evaluate();
    MqlTick startTick={}; SymbolInfoTick(_Symbol,startTick); if(historyReady) MonitorGroups(startTick); MonitorPublish(startTick,true);
@@ -1679,6 +1687,7 @@ void OnTick()
    if(SymbolInfoTick(_Symbol,t))
    {
       MonitorTickArrived();
+      TouchedTick(t);
       if(historyReady) ProcessAlerts(t);
       bool changed=MonitorAdvance(t); MonitorPublish(t,changed);
    }

@@ -180,6 +180,7 @@ void MonitorPublish(const MqlTick &tick,const bool force=false)
    json+=",\"buyZone\":"+(SideVisible(1) && nearSupport.valid?"{\"low\":"+MonitorNumber(nearSupport.price-halfWidth)+",\"high\":"+MonitorNumber(nearSupport.price+halfWidth)+"}":"null");
    json+=",\"sellZone\":"+(SideVisible(-1) && nearResistance.valid?"{\"low\":"+MonitorNumber(nearResistance.price-halfWidth)+",\"high\":"+MonitorNumber(nearResistance.price+halfWidth)+"}":"null");
    json+=",\"confirmedPlan\":"+(LivePlanEligible(tick)?"{\"side\":"+MonitorQ(setup.direction>0?"BUY":"SELL")+",\"entry\":"+MonitorNumber(setup.entry)+",\"stop\":"+MonitorNumber(setup.stop)+",\"target\":"+MonitorNumber(setup.target)+"}":"null");
+   json+=",\"keyTouchVersion\":1,\"keyTouchEvents\":"+KeyAlarmJSON();
    json+=",\"groups\":[";
    if(ready) for(int i=0;i<ArraySize(mgroups);i++) { if(i>0) json+=","; json+=MonitorGroupJSON(mgroups[i],tick); }
    json+="]}";

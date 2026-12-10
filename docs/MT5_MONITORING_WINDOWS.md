@@ -5,16 +5,16 @@ This is a separate, read-only monitoring edition based on MoneyPrinter SNR Signa
 ## 1. Install the monitoring EA
 
 1. Open MetaTrader 5 on the same Windows computer. Choose **File → Open Data Folder** and open `MQL5\Experts`.
-2. Copy both `monitoring-bridge\MoneyPrinter_SNR_MonitorBridge_v1_23.mq5` and `monitoring-bridge\monitoring_export.mqh` into that `Experts` folder, side by side. Do not replace or delete your original v1.23 source or EX5.
-3. Open the new `.mq5` in MetaEditor and press **F7**. Check the Errors tab. If there are errors, do not use it; save the exact messages and send them for correction. A compiled `.ex5` should appear in Navigator after refresh/restart.
-4. Attach **MoneyPrinter_SNR_MonitorBridge_v1_23** to each chart you wish to monitor. MT5 allows one EA per chart, so replace the existing v1.23 EA on those charts with this separate monitoring edition; you do not need both on the same chart. The chart toggle for counter-daily obstacle entries still governs visibility. Leave `PublishLocalMonitoring = true`.
+2. Create an `Experts\MoneyPrinterMonitor` subfolder and copy the four files from `monitoring-bridge`: `MoneyPrinter_SNR_MonitorBridge.mq5`, `monitoring_export.mqh`, `touched_levels.mqh`, and `key_alarm.mqh`. Keep them side by side. Do not replace or delete your original standalone SNR source or EX5.
+3. Open `MoneyPrinter_SNR_MonitorBridge.mq5` in MetaEditor and press **F7**. Check the Errors tab. If there are errors, do not use it; save the exact messages and send them for correction. A compiled `.ex5` should appear in Navigator after refresh/restart.
+4. Attach **MoneyPrinter_SNR_MonitorBridge** to each chart you wish to monitor. MT5 allows one EA per chart, so replace the existing v1.23 EA on those charts with this separate monitoring edition; you do not need both on the same chart. The chart toggle for counter-daily obstacle entries still governs visibility. Leave `PublishLocalMonitoring = true`.
 5. Wait for historical data and a fresh tick. Check MT5 **Experts** for errors. If files cannot be written/replaced, messages are logged periodically. No WebRequest, DLL, trade permission or cloud database is needed for the monitor.
 
 MT5's shared folder is normally `%APPDATA%\MetaQuotes\Terminal\Common\Files\MoneyPrinterMonitor`. The files contain chart, symbol, broker server, account number, balance, equity and price information in plaintext. They are local but not encrypted: other software and Windows users with access may read or tamper with them. Protect your Windows account, disk and backups. A normal EA removal deletes its file; an abrupt crash can leave an old file, which the website marks stale. You may delete old `chart_*.json` files after MT5 is closed; do not delete unrelated MT5 files.
 
 ## 2. Run the local website
 
-This ZIP contains a complete MoneyPrinter project based on repository commit `a8522b6`, with local monitoring changes. Extract it to a private folder on the same computer. You need Node.js LTS (Node 20 or later) and npm installed. In PowerShell, open that folder and run:
+The project contains the current MoneyPrinter website and local monitoring changes. Extract it to a private folder on the same computer. You need Node.js LTS (Node 20 or later) and npm installed. In PowerShell, open that folder and run:
 
 ```powershell
 npm ci

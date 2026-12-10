@@ -7,8 +7,8 @@ This adds a website modal and a repeating sound for **visible BUY/SELL key candi
 ## 1. Install the separate alarm EA
 
 1. Close the existing monitoring EA on a demo chart. In MT5 choose **File → Open Data Folder → MQL5 → Experts**.
-2. Create a new subfolder named `MoneyPrinterKeyAlarm` so the include filenames don't overwrite your other EAs. Copy these four files, all from `monitoring-bridge/key-alarm-v1_25`, into that folder:
-   - `MoneyPrinter_SNR_KeyAlarm_v1_25.mq5`
+2. Create a new subfolder named `MoneyPrinterMonitor` so the include filenames don't overwrite your other EAs. Copy these four files, all from `monitoring-bridge`, into that folder:
+   - `MoneyPrinter_SNR_MonitorBridge.mq5`
    - `touched_levels.mqh`
    - `key_alarm.mqh`
    - `monitoring_export.mqh`
