@@ -14,6 +14,13 @@ export async function updateSession(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
   const isProtectedAdmin = pathname.startsWith("/admin");
   const isLoginRoute = pathname === "/login";
+  // The separate loopback monitoring process does not contact Supabase.
+  if (process.env.MP_MONITOR_LOCAL === "1" && !process.env.VERCEL &&
+      request.headers.get("host") === `127.0.0.1:${process.env.MP_MONITOR_PORT || "3210"}` &&
+      (pathname === "/admin/monitoring" || pathname === "/api/monitoring")) {
+    return NextResponse.next({ request });
+  }
+
 
   if (!isSupabaseConfigured()) {
     // Preview auth guard before Supabase credentials are added

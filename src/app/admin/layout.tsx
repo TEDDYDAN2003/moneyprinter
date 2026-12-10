@@ -8,7 +8,11 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { user, supabaseConfigured } = await getAuthenticatedUser();
+  // Isolated loopback monitor: no Supabase network request or account sync.
+  const localMonitoring = process.env.MP_MONITOR_LOCAL === "1" && !process.env.VERCEL;
+  const { user, supabaseConfigured } = localMonitoring
+    ? { user: null, supabaseConfigured: false }
+    : await getAuthenticatedUser();
 
   if (supabaseConfigured && !user) {
     redirect("/login");

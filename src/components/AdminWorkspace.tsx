@@ -13,7 +13,7 @@ export function AdminWorkspace({user, supabaseConfigured, children}:{user:AppUse
     <AdminSidebar user={user} supabaseConfigured={supabaseConfigured} courseFocus={isCourse}/>
     <div className={isCourse ? "" : "lg:pl-64"}>
       <main className={isCourse || isResearch ? "w-full px-2 py-4 sm:px-4 lg:px-5" : "mx-auto max-w-6xl px-4 py-7 sm:px-6 lg:px-8 lg:py-9"}>
-        <CloudDataSyncBanner/>{children}
+        {!pathname.startsWith("/admin/monitoring") && <CloudDataSyncBanner/>}{children}
       </main>
     </div>
   </>;
