@@ -34,6 +34,6 @@ When a new touch is captured, the modal shows symbol, side, touched candidate, c
 
 ## Privacy and checks
 
-Account data and events stay in MT5 files, the loopback-only server, and your local browser; the audio import is local too. Other Windows software/users with access to these locations may read or modify them. No external sound URL is loaded while monitoring. The browser's local server is configured to permit locally imported `blob:` media; it still blocks remote connections from the local monitoring view.
+MT5 account data and first-touch events stay in MT5 files, the loopback-only server, and your local browser; the audio import is local too. If you enable Recent Shifts email, the local server sends the symbol and before/after candidate levels through Resend and to your recipient, without account ID or balance. See `MT5_RECENT_SHIFTS_EMAIL.md`. Other Windows software/users with access to these locations may read or modify them. No external sound URL is loaded while monitoring. The browser's local server is configured to permit locally imported `blob:` media; it still blocks remote connections from the local monitoring view.
 
 Developer checks: `node tests/test-key-alarm.cjs`, `python tests/test-key-alarm-source.py`, `node tests/test-monitor.cjs`, and `npx tsc --noEmit`. They include synthetic queue/group checks, not MT5 compilation or live tick tests.
