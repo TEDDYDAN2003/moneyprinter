@@ -35,7 +35,12 @@ for name,expected in reference['functions'].items():
 inputs='\n'.join(line for line in source.splitlines() if line.startswith('input ') and 'TouchedLevelColor' not in line)
 assert digest(inputs)==reference['inputs'], 'Legacy inputs changed'
 extra='   json+=",\\\"keyTouchVersion\\\":1,\\\"keyTouchEvents\\\":"+KeyAlarmJSON();\n'
-assert export.count(extra)==1 and digest(export.replace(extra,''))==reference['legacyExportNormalized']
+new_fields='   json+=",\\\"openChartsVersion\\\":1,\\\"openCharts\\\":"+MonitorOpenChartsJSON();\n'
+start=export.index('// Enumerate charts belonging to this terminal.')
+end=export.index('void MonitorPublish(',start)
+normalized=export[:start]+export[end:]
+assert export.count(extra)==1 and normalized.count(new_fields)==1
+assert digest(normalized.replace(extra,'').replace(new_fields,''))==reference['legacyExportNormalized']
 for bad in ('OrderSend(', 'OrderSendAsync(', 'CTrade', 'PositionClose(', 'WebRequest('):
     assert bad not in code+touched+export,bad
 assert 'KeyAlarmTouch(side,c,when);' in touched

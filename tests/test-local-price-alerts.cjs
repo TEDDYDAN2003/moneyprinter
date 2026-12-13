@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {createPriceAlertService}=require('../monitoring-bridge/price-alert-service.cjs');
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'mp-price-alerts-')),folder=path.join(root,'snapshots'),stateDir=path.join(root,'state');fs.mkdirSync(folder);let t=Date.now();
+const file=path.join(folder,'chart_1_2.json');
+const snapshot=(bid=100)=>({account:{id:'SECRET-ACCOUNT',server:'PRIVATE-BROKER'},openChartsVersion:1,openCharts:[{chartId:'2',symbol:'GOLD.m',bid,ask:bid+1,digits:2,ageSeconds:0,fresh:true},{chartId:'3',symbol:'EURUSD.pro',bid:1.1,ask:1.1001,digits:5,ageSeconds:0,fresh:true}]});
+const write=(name,value)=>{fs.writeFileSync(name,JSON.stringify(value));fs.utimesSync(name,t/1000,t/1000);};
+(async()=>{try{const s=createPriceAlertService({folder,stateDir,now:()=>t});write(file,snapshot());await s.tick();assert.equal(s.list().charts.length,2);assert.doesNotMatch(JSON.stringify(s.list()),/SECRET-ACCOUNT|PRIVATE-BROKER/);
+ s.mutate({action:'create',alert:{symbol:'GOLD.m',condition:'above',initialPrice:100,targetPrice:105,positivePct:5,negativePct:5,notes:''}});let id=s.list().alerts[0].id;
+ t+=1000;write(file,snapshot(104));await s.tick();assert.equal(s.list().alerts[0].status,'pending');
+ t+=1000;write(file,snapshot(105));await s.tick();assert.equal(s.list().alerts[0].status,'triggered');assert.equal(s.list().alerts[0].triggeredPrice,105);
+ const restored=createPriceAlertService({folder,stateDir,now:()=>t});assert.equal(restored.list().alerts[0].status,'triggered');restored.mutate({action:'acknowledge',id});assert.ok(restored.list().alerts[0].acknowledgedAt);
+ restored.mutate({action:'rearm',id});restored.mutate({action:'pause',id});t+=1000;write(file,snapshot(110));await restored.tick();assert.equal(restored.list().alerts[0].status,'paused');restored.mutate({action:'resume',id});await restored.tick();assert.equal(restored.list().alerts[0].status,'triggered');
+ restored.mutate({action:'rearm',id});t+=16000;await restored.tick();assert.equal(restored.list().alerts[0].status,'pending');assert.equal(restored.list().charts.length,0);
+ t+=1000;const other=path.join(folder,'chart_4_5.json');write(file,snapshot(104));const otherData=snapshot(110);otherData.account.id='other';write(other,otherData);await restored.tick();assert.equal(restored.list().charts.find(c=>c.symbol==='GOLD.m').conflict,true);assert.equal(restored.list().alerts[0].status,'pending');assert.throws(()=>restored.mutate({action:'create',alert:{symbol:'GOLD.m',condition:'above',initialPrice:100,targetPrice:101,positivePct:1,negativePct:1,notes:''}}));
+ fs.unlinkSync(other);fs.unlinkSync(file);await restored.tick();assert.equal(restored.list().charts.length,0);
+ console.log('PASS: exact open chart symbols, threshold, persistence, acknowledge, pause/rearm, stale/closed chart, account conflict and no account in API');
+}finally{fs.rmSync(root,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exit(1)});

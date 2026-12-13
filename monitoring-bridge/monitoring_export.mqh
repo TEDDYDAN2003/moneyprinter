@@ -161,6 +161,27 @@ string MonitorGroupJSON(const MonitorGroup &g,const MqlTick &tick)
    out+=",\"stop\":"+(sl>0?MonitorNumber(sl):"null")+",\"target\":"+(hasTarget?MonitorNumber(tp):"null")+",\"targetSource\":"+MonitorQ(hasTarget?"EA nearest opposing H4 zone near edge":"No eligible H4 target")+"}}";
    return out;
 }
+// Enumerate charts belonging to this terminal. Quotes are read-only and remain
+// in the existing local snapshot; no extra MT5 files or trading operations.
+string MonitorOpenChartsJSON()
+{
+   string result="["; int count=0; long chart=ChartFirst();
+   datetime serverNow=TimeTradeServer();
+   while(chart>=0 && count<200)
+   {
+      string symbol=ChartSymbol(chart); MqlTick quote={};
+      int digits=(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
+      bool got=(symbol!="" && SymbolInfoTick(symbol,quote));
+      long age=got && serverNow>0 ? (long)serverNow-(long)quote.time : 999999;
+      bool fresh=TerminalInfoInteger(TERMINAL_CONNECTED) && got && quote.bid>0 && quote.ask>=quote.bid && age>=-5 && age<=15;
+      if(count>0) result+=",";
+      result+="{\"symbol\":"+MonitorQ(symbol)+",\"chartId\":"+MonitorQ(IntegerToString(chart));
+      result+=",\"bid\":"+(got?DoubleToString(quote.bid,digits):"null")+",\"ask\":"+(got?DoubleToString(quote.ask,digits):"null");
+      result+=",\"digits\":"+IntegerToString(digits)+",\"ageSeconds\":"+IntegerToString(age)+",\"fresh\":"+(fresh?"true":"false")+"}";
+      count++; chart=ChartNext(chart);
+   }
+   return result+"]";
+}
 void MonitorPublish(const MqlTick &tick,const bool force=false)
 {
    if(!PublishLocalMonitoring || monitorFile=="") return;
@@ -181,6 +202,7 @@ void MonitorPublish(const MqlTick &tick,const bool force=false)
    json+=",\"sellZone\":"+(SideVisible(-1) && nearResistance.valid?"{\"low\":"+MonitorNumber(nearResistance.price-halfWidth)+",\"high\":"+MonitorNumber(nearResistance.price+halfWidth)+"}":"null");
    json+=",\"confirmedPlan\":"+(LivePlanEligible(tick)?"{\"side\":"+MonitorQ(setup.direction>0?"BUY":"SELL")+",\"entry\":"+MonitorNumber(setup.entry)+",\"stop\":"+MonitorNumber(setup.stop)+",\"target\":"+MonitorNumber(setup.target)+"}":"null");
    json+=",\"keyTouchVersion\":1,\"keyTouchEvents\":"+KeyAlarmJSON();
+   json+=",\"openChartsVersion\":1,\"openCharts\":"+MonitorOpenChartsJSON();
    json+=",\"groups\":[";
    if(ready) for(int i=0;i<ArraySize(mgroups);i++) { if(i>0) json+=","; json+=MonitorGroupJSON(mgroups[i],tick); }
    json+="]}";

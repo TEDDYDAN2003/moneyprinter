@@ -17,7 +17,7 @@ export async function updateSession(request: NextRequest) {
   // The separate loopback monitoring process does not contact Supabase.
   if (process.env.MP_MONITOR_LOCAL === "1" && !process.env.VERCEL &&
       request.headers.get("host") === `127.0.0.1:${process.env.MP_MONITOR_PORT || "3210"}` &&
-      (pathname === "/admin/monitoring" || pathname === "/api/monitoring")) {
+      (pathname === "/admin/monitoring" || pathname === "/admin/alerts" || pathname === "/api/monitoring")) {
     return NextResponse.next({ request });
   }
 
