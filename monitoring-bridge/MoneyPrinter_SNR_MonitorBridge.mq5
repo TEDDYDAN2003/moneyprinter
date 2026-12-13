@@ -4,8 +4,8 @@
 //| Mechanical approximation of the MoneyPrinter / MR.R SNR lessons. |
 //+------------------------------------------------------------------+
 #property strict
-#property version "1.25"
-#property description "SNR v1.25 with local Monitoring, touched levels and key alerts. No trades."
+#property version "1.26"
+#property description "SNR v1.26 with local Monitoring, touched levels and key alerts. No trades."
 
 input group "Mechanical structure (all closes, no future bars)"
 input int    SwingLeft             = 2;     // older candles either side of swing
@@ -13,7 +13,7 @@ input int    SwingRight            = 2;     // newer closed candles to confirm s
 input int    ParentHistory         = 220;   // weekly and daily candles to examine
 input int    ZoneHistory           = 180;   // H4 closed candles to examine
 input int    MaxH1History          = 1600;  // H1 bars for latest H4 confirmation
-input int    H4OCLLookback         = 128;   // completed H4 bars for prior OCL-break evidence
+input int    H4OCLLookback         = 128;   // deprecated; retained for saved-input compatibility; not used for storyline breaks
 input double ParentWickToleranceTicks = 1.0; // tick tolerance at the candle body/wick boundary
 input bool   RecentDailyStructure = true; // experimental: suppress superseded nearer old D1 structures
 input group "Zone and invalidation"
@@ -204,31 +204,6 @@ bool StorySwingBreak(const MqlRates &lower[],const datetime begin,const datetime
    }
    return false;
 }
-// A prior OCL must be formed by two same-direction H4 candles, completed
-// before the breakout. This approximation uses the opposite-side OCL and a
-// close-cross. This is lower-timeframe storyline evidence, not a parent level.
-bool StoryH4OCLBreak(const MqlRates &h4[],const datetime begin,const datetime end,const int dir,datetime &breakClose)
-{
-   int n=ArraySize(h4), sec=PeriodSeconds(PERIOD_H4);
-   for(int i=3;i<n-1;i++)
-   {
-      if(h4[i].time<begin || h4[i].time+sec>end) continue;
-      for(int j=i-2;j>=0 && j>=i-H4OCLLookback;j--)
-      {
-         if(h4[j+1].time+sec>h4[i].time) continue;
-         bool pair=(dir>0 ? h4[j].close<h4[j].open && h4[j+1].close<h4[j+1].open : h4[j].close>h4[j].open && h4[j+1].close>h4[j+1].open);
-         if(!pair) continue;
-         double level=h4[j].close;
-         if(!((dir>0 && h4[i-1].close<=level && h4[i].close>level) ||
-              (dir<0 && h4[i-1].close>=level && h4[i].close<level))) continue;
-         bool unbroken=true;
-         for(int k=j+2;k<i;k++)
-            if((dir>0 && h4[k].close>level) || (dir<0 && h4[k].close<level)) { unbroken=false; break; }
-         if(unbroken) { breakClose=h4[i].time+sec; return true; }
-      }
-   }
-   return false;
-}
 // Require a complete aligned 24h run of closed H4 bars for daily evidence.
 // Session gaps fail conservatively; they are not invented or silently filled.
 bool CompleteDailyH4(const MqlRates &h4[],const datetime begin,const datetime end)
@@ -324,19 +299,17 @@ Story BuildFlipStory(const MqlRates &parent[],const MqlRates &lower[],const int 
       if(lowerCovered)
       {
          st.enough=true;
-         datetime sb=0,so=0,rb=0,ro=0;
-         bool bswing=bs>=0 && StorySwingBreak(lower,begin,end,lowerSec,1,sb);
-         bool rswing=br>=0 && StorySwingBreak(lower,begin,end,lowerSec,-1,rb);
-         bool boc=daily && bs>=0 && StoryH4OCLBreak(lower,begin,end,1,so);
-         bool roc=daily && br>=0 && StoryH4OCLBreak(lower,begin,end,-1,ro);
-         bool bull=bs>=0 && (bswing||boc), bear=br>=0 && (rswing||roc);
+         datetime sb=0,rb=0;
+         // Storyline breaks require a completed close across a confirmed swing.
+         // An H4 OCL cross is not evidence, a signal, or a fallback.
+         bool bull=bs>=0 && StorySwingBreak(lower,begin,end,lowerSec,1,sb);
+         bool bear=br>=0 && StorySwingBreak(lower,begin,end,lowerSec,-1,rb);
          if(bull && bear) st.review=true;
          else if(bull || bear)
          {
             int j=bull?bs:br; st.direction=bull?1:-1; st.confirmed=end; st.changes++; st.review=false;
             st.basis=levels[j].price; st.basisFormed=levels[j].formed; st.basisFlipped=levels[j].flippedAt; st.basisKind=levels[j].kind; st.rejectionStart=begin;
-            if(bull) { if(bswing && (!boc || sb<=so)) { st.breakClose=sb; st.breakType="SWING"; } else { st.breakClose=so; st.breakType="OCL"; } }
-            else { if(rswing && (!roc || rb<=ro)) { st.breakClose=rb; st.breakType="SWING"; } else { st.breakClose=ro; st.breakType="OCL"; } }
+            st.breakClose=bull?sb:rb; st.breakType="SWING";
          }
       }
       // Completed parent closes break levels and flip their polarity. Intraday
@@ -1136,7 +1109,7 @@ void DrawControls()
 {
    ControlButton("BTN_LOG",g_panelExpanded ? "HIDE LOG" : "SHOW LOG",PanelRight,88);
    ControlButton("BTN_LABELS",g_showLabels ? "HIDE LABELS" : "SHOW LABELS",PanelRight+94,110);
-   string status=!historyReady ? "NO DATA 1.23" : (!VisiblePlan() ? "WAIT 1.23" : (setup.direction>0 ? "BUY 1.23" : "SELL 1.23"));
+   string status=!historyReady ? "NO DATA 1.26" : (!VisiblePlan() ? "WAIT 1.26" : (setup.direction>0 ? "BUY 1.26" : "SELL 1.26"));
    ControlButton("BADGE",status,PanelRight+210,100);
    // A second compact row keeps the additional controls away from the badge.
    ControlButton("BTN_AUTO_TL",g_showAutoTL ? "HIDE TRENDLINES" : "SHOW TRENDLINES",PanelRight,145,26);
@@ -1222,7 +1195,7 @@ void Render(const MqlTick &tick)
    FlushChartLabels();
    PanelBackgroundBox();
    DrawControls();
-   TextLabel("HEAD","MONEYPRINTER SNR v1.25  |  LEVELS AND CONFIRMATION",DashboardY(),clrGold);
+   TextLabel("HEAD","MONEYPRINTER SNR v1.26  |  LEVELS AND CONFIRMATION",DashboardY(),clrGold);
    TextLabel("W","WEEKLY STORYLINE: "+StoryDirection(weekState),DashboardY()+18,clrWhite);
    TextLabel("WL","W1 support: "+(weekState.support>0?P(weekState.support):"--")+"   W1 resistance: "+(weekState.resistance>0?P(weekState.resistance):"--")+"  [purple dotted]",DashboardY()+36,C'205,185,255');
    TextLabel("D","DAILY STORYLINE: "+StoryDirection(dayState),DashboardY()+54,clrWhite);
@@ -1620,7 +1593,7 @@ void Evaluate()
       dayState=BuildFlipStory(cachedD1,cachedH4,PeriodSeconds(PERIOD_D1),PeriodSeconds(PERIOD_H4),true,asiaSnapshot,asiaReferencePrice);
       // Snapshot diagnostics are in Experts; dates are broker-server times.
       if(midnight!=lastAsiaSnapshot || !historyReady)
-         Print("MP SNR 1.23 D1 snapshot ",TimeToString(asiaSnapshot,TIME_DATE|TIME_MINUTES),
+         Print("MP SNR 1.26 D1 snapshot ",TimeToString(asiaSnapshot,TIME_DATE|TIME_MINUTES),
                " support=",P(dayState.support)," origin=",TimeToString(dayState.supportOrigin,TIME_DATE|TIME_MINUTES),
                " kind=",dayState.supportKind," flip=",(dayState.supportFlipped>0?TimeToString(dayState.supportFlipped,TIME_DATE|TIME_MINUTES):"none"),
                " rejection-end=",TimeToString(dayState.supportReject,TIME_DATE|TIME_MINUTES),
@@ -1664,7 +1637,7 @@ void Evaluate()
 }
 int OnInit()
 {
-   if(MonitoringClusterATR<=0 || MonitoringStopATR<=0 || MonitoringEntrySpreadMultiplier<0 || MonitoringEntryTicks<1 || MonitoringStopSpreadMultiplier<0 || MonitoringStopTicks<1 || MonitoringPotentialTTLSeconds<0 || MonitoringMaxQuoteAgeSeconds<1 || MonitoringMaxQuoteAgeSeconds>3600 || MonitoringPublishMs<250 || SwingLeft<1 || SwingRight<1 || SwingLeft>10 || SwingRight>10 || ParentHistory<50 || ZoneHistory<30 || MaxH1History<100 || ManualDailySupport<0 || ManualSupportOrigin<0 || AlertTouchTicks<0 || LiveRejectionATR<=0 || LiveRejectionMaxMinutes<0 || H4OCLLookback<4 || H4OCLLookback>1000 || ParentWickToleranceTicks<0 || ParentWickToleranceTicks>100 || ATRPeriod<2 || ZoneATRMultiplier<=0 || MinZoneTicks<=0 || StopATRBuffer<0 || MinimumRewardRisk<0 || PipSizeOverride<0 || MaxQuoteAgeSeconds<1 || RayDistanceATR<0 || TrendLookbackBars<20 || TrendLookbackBars>5000 || TrendConfluenceATR<=0 || TrendBreakTicks<0 || (BrokerUTCOffsetHours!=999.0 && (BrokerUTCOffsetHours< -12 || BrokerUTCOffsetHours>14)) || TrendMinContacts<2 || TrendMinContacts>64 || TrendOriginLookback<2 || TrendOriginLookback>500 || TrendOriginMoveATR<=0 || KeyLevelLookback<20 || KeyLevelLookback>2000 || KeyTouchATR<=0 || KeyFreshRetests<0 || ExtraLevelReactions<1 || ExtraLevelGapATR<=0 || ExtraMaxScoreGap<0 || LabelLeftPadding<0 || LabelTopReserve<0 || LabelRowHeight<14 || LabelRowHeight>50 || LabelGuideStart<80 || TimerSeconds<1 || PanelWidth<200 || PanelRight<0 || PanelTop<6 || WarnWeeklyAgeDays<1 || WarnDailyAgeDays<1 || (RequireRayConfluence && !ReadUserRays))
+   if(MonitoringClusterATR<=0 || MonitoringStopATR<=0 || MonitoringEntrySpreadMultiplier<0 || MonitoringEntryTicks<1 || MonitoringStopSpreadMultiplier<0 || MonitoringStopTicks<1 || MonitoringPotentialTTLSeconds<0 || MonitoringMaxQuoteAgeSeconds<1 || MonitoringMaxQuoteAgeSeconds>3600 || MonitoringPublishMs<250 || SwingLeft<1 || SwingRight<1 || SwingLeft>10 || SwingRight>10 || ParentHistory<50 || ZoneHistory<30 || MaxH1History<100 || ManualDailySupport<0 || ManualSupportOrigin<0 || AlertTouchTicks<0 || LiveRejectionATR<=0 || LiveRejectionMaxMinutes<0 || ParentWickToleranceTicks<0 || ParentWickToleranceTicks>100 || ATRPeriod<2 || ZoneATRMultiplier<=0 || MinZoneTicks<=0 || StopATRBuffer<0 || MinimumRewardRisk<0 || PipSizeOverride<0 || MaxQuoteAgeSeconds<1 || RayDistanceATR<0 || TrendLookbackBars<20 || TrendLookbackBars>5000 || TrendConfluenceATR<=0 || TrendBreakTicks<0 || (BrokerUTCOffsetHours!=999.0 && (BrokerUTCOffsetHours< -12 || BrokerUTCOffsetHours>14)) || TrendMinContacts<2 || TrendMinContacts>64 || TrendOriginLookback<2 || TrendOriginLookback>500 || TrendOriginMoveATR<=0 || KeyLevelLookback<20 || KeyLevelLookback>2000 || KeyTouchATR<=0 || KeyFreshRetests<0 || ExtraLevelReactions<1 || ExtraLevelGapATR<=0 || ExtraMaxScoreGap<0 || LabelLeftPadding<0 || LabelTopReserve<0 || LabelRowHeight<14 || LabelRowHeight>50 || LabelGuideStart<80 || TimerSeconds<1 || PanelWidth<200 || PanelRight<0 || PanelTop<6 || WarnWeeklyAgeDays<1 || WarnDailyAgeDays<1 || (RequireRayConfluence && !ReadUserRays))
    { Print("MoneyPrinter SNR: invalid inputs"); return INIT_PARAMETERS_INCORRECT; }
    ResetSetup(); tickSize=_Point; InitAlertState(); TouchedInit(); KeyAlarmInit();
    g_panelExpanded=DashboardStartExpanded; g_showLabels=ShowChartLevelLabels; g_showAutoTL=AutoTrendlines; g_showObstacles=ShowObstacleEntries; candidateCacheValid=false; confirmedCacheTime=0;

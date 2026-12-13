@@ -61,3 +61,7 @@ The development environment has no MT5, MetaEditor, Windows broker session or br
 ## Card price-position gauge
 
 Every monitoring card has a state tag and a red/green position gauge. The center is the selected group's controlling outer level; Bid is compared with that level. For BUY, Bid below the level fills red and Bid above it fills green; for SELL, the directions are reversed. Each half spans one H4 ATR and visually caps at that distance, while the number remains the actual distance. The gauge is a current position, not the change since the last tick, a profit/loss meter, or evidence of a rejection: only the EA's state tag indicates WAITING FOR REJECTION or POTENTIAL ENTRY. A stale chart or one without a valid level/ATR shows an unavailable gauge.
+
+## Daily storyline structure-break update
+
+The current Monitoring EA requires a completed H4 swing break, not an H4 OCL break, to confirm a daily storyline. See [MT5_SNR_STRUCTURE_BREAK_UPDATE.md](MT5_SNR_STRUCTURE_BREAK_UPDATE.md) for installation, scope and limitations.
