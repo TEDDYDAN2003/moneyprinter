@@ -14,3 +14,13 @@ This change concerns **daily storyline breaks**. Existing OCL-derived support/re
 4. A changed storyline can affect candidates and Monitoring/shift notifications. On a practice chart, check the expanded log: a confirmed D1 event should show **H4 SWING**, not H4 OCL. Compare the D1 rejection and H4 swing candle to the broker history.
 
 No MQL compiler or MT5 terminal was available for this update; C++ tests of translated swing functions and static source checks are not substitutes for compilation or MT5 replay testing. The earlier US30 screenshot has not been reproduced with broker history, so the resulting direction at that replay cursor is unverified.
+
+## Current-Bid D1 and W1 levels (Monitoring v1.27)
+
+The selected D1 and W1 support must be at or below current **Bid**; resistance must be at or above Bid. The engine filters the completed-snapshot candidate set by current Bid and retains the existing rejection-recency ranking among candidates on the correct side. If none is eligible, the dashboard says `not found` and removes that side's line. The new price-side selection does not itself change a level's underlying polarity or confirm a storyline; an old candidate may be selected again if Bid returns before a completed parent close invalidates/flips it. The selected line is not necessarily the nearest price, nor necessarily the historical storyline basis.
+
+The parent-candle/confirmation cut-off remains the previous broker-midnight snapshot; live ticks do not create new D1/W1 levels or confirm a bias. Current selection refreshes on valid MT5 tick handling and timer evaluations; disconnects, stale data, slow processing, market gaps and rendering delays can interrupt updates. `ManualDailySupport` is still an explicit override; it is hidden while it is above Bid. Ask can be above a selected resistance while Bid is below it: the invariant uses Bid, not the entire spread.
+
+The expanded log includes W1 evidence with the D1 `SWING` close time. W1 rejection plus a matching **D1** swing close-break confirms the weekly storyline; an OCL-only break does not. D1 rejection plus H4 swing confirms daily. The pivot-based approximation is not full discretionary structure identification.
+
+Level selection now changes when Bid crosses an eligible line. The old selected S/R watch is sampled on the crossing tick before re-selection; subsequent alerts follow the newly selected level. A later H1-close alert for the *old* line is not guaranteed once that line stops being selected. Trendline/key-confluence rules were not intentionally changed. Test all alerts on demo; this is sampled logic, not guaranteed notification delivery.

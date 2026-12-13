@@ -4,8 +4,8 @@
 //| Mechanical approximation of the MoneyPrinter / MR.R SNR lessons. |
 //+------------------------------------------------------------------+
 #property strict
-#property version "1.26"
-#property description "SNR v1.26 with local Monitoring, touched levels and key alerts. No trades."
+#property version "1.27"
+#property description "SNR v1.27 with local Monitoring, touched levels and key alerts. No trades."
 
 input group "Mechanical structure (all closes, no future bars)"
 input int    SwingLeft             = 2;     // older candles either side of swing
@@ -107,6 +107,8 @@ struct Zone { bool valid; int direction; double price; datetime formed; int inde
 struct Story { int direction; datetime confirmed; double support; double resistance; bool enough; int changes; bool review; double basis; datetime rejectionStart; datetime breakClose; string breakType; datetime basisFormed; datetime basisFlipped; datetime supportReject; datetime supportFlipped; datetime resistanceReject; datetime resistanceFlipped; bool supportBasis; bool resistanceBasis; datetime supportOrigin; datetime resistanceOrigin; string supportKind; string resistanceKind; string basisKind; };
 struct FlipLevel { double price; int direction; bool flipped; datetime formed; datetime flippedAt; datetime lastReject; datetime origin; string kind; };
 struct Setup { bool valid; int direction; datetime signalClose; datetime expires; double entry; double stop; double target; double rr; datetime entryOrigin; datetime stopOrigin; datetime targetOrigin; string stopSource; string category; string reason; bool ray; };
+// Candidate caches contain only levels established by the last parent snapshot.
+FlipLevel dailyStoryLevels[], weeklyStoryLevels[];
 Story weekState, dayState;
 Zone nearSupport, nearResistance;
 Setup setup;
@@ -243,6 +245,48 @@ bool IsSupersededDaily(const FlipLevel &levels[],const int j,const int anchor)
    if(levels[j].direction>0) return levels[j].price>=levels[anchor].price-tickSize*0.5;
    return levels[j].price<=levels[anchor].price+tickSize*0.5;
 }
+void SelectStoryLevels(Story &st,const FlipLevel &levels[],const bool daily,const datetime cutoff,const double reference)
+{
+   st.support=0; st.resistance=0; st.supportReject=0; st.resistanceReject=0;
+   st.supportFlipped=0; st.resistanceFlipped=0; st.supportBasis=false; st.resistanceBasis=false;
+   st.supportOrigin=0; st.resistanceOrigin=0; st.supportKind=""; st.resistanceKind="";
+   if(reference<=0) return;
+   // Select only previously eligible, completed-snapshot candidates on the
+   // appropriate side of the current Bid; never infer a flip from a quote.
+   // Prefer the most recent completed wick rejection. The bias basis and price
+   // proximity are tie-breakers, not a reason to ignore a more recent rejection.
+   double supDist=DBL_MAX,resDist=DBL_MAX; datetime supFormed=0,resFormed=0;
+   int snapSup=-1,snapRes=-1;
+   if(daily && RecentDailyStructure)
+   {
+      snapSup=LatestDailyAnchor(levels,1,cutoff,reference,true);
+      snapRes=LatestDailyAnchor(levels,-1,cutoff,reference,true);
+   }
+   for(int j=0;j<ArraySize(levels);j++) if(levels[j].lastReject>0)
+   {
+      if(daily && RecentDailyStructure && IsSupersededDaily(levels,j,levels[j].direction>0?snapSup:snapRes)) continue;
+      double p=levels[j].price;
+      bool basis=!st.review && st.direction==levels[j].direction && st.basis>0 && MathAbs(st.basis-p)<=tickSize*0.5;
+      if(levels[j].direction>0 && p<=reference)
+      {
+         double distance=reference-p;
+         bool choose=st.support<=0 || levels[j].lastReject>st.supportReject ||
+                     (levels[j].lastReject==st.supportReject && basis && !st.supportBasis) ||
+                     (levels[j].lastReject==st.supportReject && basis==st.supportBasis && levels[j].formed>supFormed) ||
+                     (levels[j].lastReject==st.supportReject && basis==st.supportBasis && levels[j].formed==supFormed && distance<supDist);
+         if(choose) { st.support=p; supDist=distance; supFormed=levels[j].formed; st.supportReject=levels[j].lastReject; st.supportFlipped=levels[j].flippedAt; st.supportBasis=basis; st.supportOrigin=levels[j].origin; st.supportKind=levels[j].kind; }
+      }
+      if(levels[j].direction<0 && p>=reference)
+      {
+         double distance=p-reference;
+         bool choose=st.resistance<=0 || levels[j].lastReject>st.resistanceReject ||
+                     (levels[j].lastReject==st.resistanceReject && basis && !st.resistanceBasis) ||
+                     (levels[j].lastReject==st.resistanceReject && basis==st.resistanceBasis && levels[j].formed>resFormed) ||
+                     (levels[j].lastReject==st.resistanceReject && basis==st.resistanceBasis && levels[j].formed==resFormed && distance<resDist);
+         if(choose) { st.resistance=p; resDist=distance; resFormed=levels[j].formed; st.resistanceReject=levels[j].lastReject; st.resistanceFlipped=levels[j].flippedAt; st.resistanceBasis=basis; st.resistanceOrigin=levels[j].origin; st.resistanceKind=levels[j].kind; }
+      }
+   }
+}
 // Parent S/R candidates: confirmed turn/pivot and same-direction two-candle
 // OCL (first close). An OCL is known only after its second candle closes and
 // requires a later completed wick rejection. Pivots may seed a wick rejection
@@ -254,6 +298,7 @@ Story BuildFlipStory(const MqlRates &parent[],const MqlRates &lower[],const int 
    st.review=false; st.basis=0; st.rejectionStart=0; st.breakClose=0; st.breakType=""; st.basisFormed=0; st.basisFlipped=0;
    st.supportReject=0; st.supportFlipped=0; st.resistanceReject=0; st.resistanceFlipped=0; st.supportBasis=false; st.resistanceBasis=false; st.supportOrigin=0; st.resistanceOrigin=0; st.supportKind=""; st.resistanceKind=""; st.basisKind="";
    FlipLevel levels[];
+   if(daily) ArrayResize(dailyStoryLevels,0); else ArrayResize(weeklyStoryLevels,0);
    int n=ArraySize(parent), ln=ArraySize(lower); if(n<15 || ln<15 || reference<=0) return st;
    for(int i=0;i<n-1;i++)
    {
@@ -355,42 +400,39 @@ Story BuildFlipStory(const MqlRates &parent[],const MqlRates &lower[],const int 
          }
       }
    }
-   // Display only candidates with completed rejection since formation or flip,
-   // or a turn's confirming-candle rejection, as known by the midnight snapshot.
-   // Prefer the most recent completed wick rejection. The bias basis and price
-   // proximity are tie-breakers, not a reason to ignore a more recent rejection.
-   double supDist=DBL_MAX,resDist=DBL_MAX; datetime supFormed=0,resFormed=0;
-   int snapSup=-1,snapRes=-1;
-   if(daily && RecentDailyStructure)
+   // Cache only completed-snapshot levels; price-side selection is independent
+   // of storyline direction and does not modify level polarity or bias.
+   if(daily)
    {
-      snapSup=LatestDailyAnchor(levels,1,cutoff,reference,true);
-      snapRes=LatestDailyAnchor(levels,-1,cutoff,reference,true);
+      ArrayResize(dailyStoryLevels,ArraySize(levels));
+      for(int c=0;c<ArraySize(levels);c++) dailyStoryLevels[c]=levels[c];
    }
-   for(int j=0;j<ArraySize(levels);j++) if(levels[j].lastReject>0)
+   else
    {
-      if(daily && RecentDailyStructure && IsSupersededDaily(levels,j,levels[j].direction>0?snapSup:snapRes)) continue;
-      double p=levels[j].price;
-      bool basis=!st.review && st.direction==levels[j].direction && st.basis>0 && MathAbs(st.basis-p)<=tickSize*0.5;
-      if(levels[j].direction>0 && p<=reference)
-      {
-         double distance=reference-p;
-         bool choose=st.support<=0 || levels[j].lastReject>st.supportReject ||
-                     (levels[j].lastReject==st.supportReject && basis && !st.supportBasis) ||
-                     (levels[j].lastReject==st.supportReject && basis==st.supportBasis && levels[j].formed>supFormed) ||
-                     (levels[j].lastReject==st.supportReject && basis==st.supportBasis && levels[j].formed==supFormed && distance<supDist);
-         if(choose) { st.support=p; supDist=distance; supFormed=levels[j].formed; st.supportReject=levels[j].lastReject; st.supportFlipped=levels[j].flippedAt; st.supportBasis=basis; st.supportOrigin=levels[j].origin; st.supportKind=levels[j].kind; }
-      }
-      if(levels[j].direction<0 && p>=reference)
-      {
-         double distance=p-reference;
-         bool choose=st.resistance<=0 || levels[j].lastReject>st.resistanceReject ||
-                     (levels[j].lastReject==st.resistanceReject && basis && !st.resistanceBasis) ||
-                     (levels[j].lastReject==st.resistanceReject && basis==st.resistanceBasis && levels[j].formed>resFormed) ||
-                     (levels[j].lastReject==st.resistanceReject && basis==st.resistanceBasis && levels[j].formed==resFormed && distance<resDist);
-         if(choose) { st.resistance=p; resDist=distance; resFormed=levels[j].formed; st.resistanceReject=levels[j].lastReject; st.resistanceFlipped=levels[j].flippedAt; st.resistanceBasis=basis; st.resistanceOrigin=levels[j].origin; st.resistanceKind=levels[j].kind; }
-      }
+      ArrayResize(weeklyStoryLevels,ArraySize(levels));
+      for(int c=0;c<ArraySize(levels);c++) weeklyStoryLevels[c]=levels[c];
    }
+   SelectStoryLevels(st,levels,daily,cutoff,reference);
    return st;
+}
+// Reselect display/alert levels from the last completed snapshot using Bid.
+// It never changes the confirmed story, basis, historical candle or polarity.
+bool RefreshStoryPriceLevels(const double bid)
+{
+   double ws=weekState.support, wr=weekState.resistance, ds=dayState.support, dr=dayState.resistance;
+   datetime wso=weekState.supportOrigin, wro=weekState.resistanceOrigin, dso=dayState.supportOrigin, dro=dayState.resistanceOrigin;
+   SelectStoryLevels(weekState,weeklyStoryLevels,false,asiaSnapshot,bid);
+   SelectStoryLevels(dayState,dailyStoryLevels,true,asiaSnapshot,bid);
+   // An explicit manual support is hidden when on the wrong side, not flipped.
+   if(ManualDailySupport>0)
+   {
+      dayState.support=0; dayState.supportOrigin=0; dayState.supportReject=0;
+      dayState.supportFlipped=0; dayState.supportBasis=false; dayState.supportKind="";
+      double manual=RoundPrice(ManualDailySupport);
+      if(bid>0 && manual<=bid) { dayState.support=manual; dayState.supportOrigin=ManualSupportOrigin>0?ManualSupportOrigin:asiaSnapshot; dayState.supportKind="MANUAL"; }
+   }
+   return ws!=weekState.support || wr!=weekState.resistance || ds!=dayState.support || dr!=dayState.resistance ||
+          wso!=weekState.supportOrigin || wro!=weekState.resistanceOrigin || dso!=dayState.supportOrigin || dro!=dayState.resistanceOrigin;
 }
 bool SnapshotReference(const MqlRates &h1[],const datetime snapshot,double &price,datetime &barClose)
 {
@@ -1109,7 +1151,7 @@ void DrawControls()
 {
    ControlButton("BTN_LOG",g_panelExpanded ? "HIDE LOG" : "SHOW LOG",PanelRight,88);
    ControlButton("BTN_LABELS",g_showLabels ? "HIDE LABELS" : "SHOW LABELS",PanelRight+94,110);
-   string status=!historyReady ? "NO DATA 1.26" : (!VisiblePlan() ? "WAIT 1.26" : (setup.direction>0 ? "BUY 1.26" : "SELL 1.26"));
+   string status=!historyReady ? "NO DATA 1.27" : (!VisiblePlan() ? "WAIT 1.27" : (setup.direction>0 ? "BUY 1.27" : "SELL 1.27"));
    ControlButton("BADGE",status,PanelRight+210,100);
    // A second compact row keeps the additional controls away from the badge.
    ControlButton("BTN_AUTO_TL",g_showAutoTL ? "HIDE TRENDLINES" : "SHOW TRENDLINES",PanelRight,145,26);
@@ -1184,9 +1226,9 @@ void Render(const MqlTick &tick)
    ObjectDelete(0,MP+"AUTO_TL_H1"); ObjectDelete(0,MP+"AUTO_TL_H4"); ObjectDelete(0,MP+"AUTO_TL_D1");
    ChartLevelLabel("AUTO_H1","",0,TrendH1Color,4); ChartLevelLabel("AUTO_H4","",0,TrendH4Color,4); ChartLevelLabel("AUTO_D1","",0,TrendDailyColor,4);
    ChartLevelLabel("W_SUP",tick.bid<weekState.support?"W1 support / PRICE BELOW":"W1 SUPPORT",weekState.support,WeeklyLevelColor,0,weekState.supportOrigin);
-   ChartLevelLabel("W_RES",tick.ask>weekState.resistance?"W1 resistance / PRICE ABOVE":"W1 RESISTANCE",weekState.resistance,WeeklyLevelColor,0,weekState.resistanceOrigin);
+   ChartLevelLabel("W_RES",tick.bid>weekState.resistance?"W1 resistance / PRICE ABOVE":"W1 RESISTANCE",weekState.resistance,WeeklyLevelColor,0,weekState.resistanceOrigin);
    ChartLevelLabel("D_SUP",ManualDailySupport>0 ? "MANUAL D1 SUPPORT" : (tick.bid<dayState.support?"D1 support / PRICE BELOW":"D1 SUPPORT"),dayState.support,DailyLevelColor,1,dayState.supportOrigin);
-   ChartLevelLabel("D_RES",tick.ask>dayState.resistance?"D1 resistance / PRICE ABOVE":"D1 RESISTANCE",dayState.resistance,DailyLevelColor,1,dayState.resistanceOrigin);
+   ChartLevelLabel("D_RES",tick.bid>dayState.resistance?"D1 resistance / PRICE ABOVE":"D1 RESISTANCE",dayState.resistance,DailyLevelColor,1,dayState.resistanceOrigin);
    ChartLevelLabel("H4_SUP","",0,SupportColor,2);
    ChartLevelLabel("H4_RES","",0,ResistanceColor,2);
    ChartLevelLabel("ENTRY","PLAN ENTRY",showPlan?setup.entry:0,clrDodgerBlue,3,setup.entryOrigin);
@@ -1195,11 +1237,11 @@ void Render(const MqlTick &tick)
    FlushChartLabels();
    PanelBackgroundBox();
    DrawControls();
-   TextLabel("HEAD","MONEYPRINTER SNR v1.26  |  LEVELS AND CONFIRMATION",DashboardY(),clrGold);
+   TextLabel("HEAD","MONEYPRINTER SNR v1.27  |  LEVELS AND CONFIRMATION",DashboardY(),clrGold);
    TextLabel("W","WEEKLY STORYLINE: "+StoryDirection(weekState),DashboardY()+18,clrWhite);
-   TextLabel("WL","W1 support: "+(weekState.support>0?P(weekState.support):"--")+"   W1 resistance: "+(weekState.resistance>0?P(weekState.resistance):"--")+"  [purple dotted]",DashboardY()+36,C'205,185,255');
+   TextLabel("WL","W1 support: "+(weekState.support>0?P(weekState.support):"not found")+"   W1 resistance: "+(weekState.resistance>0?P(weekState.resistance):"not found")+"  [purple dotted]",DashboardY()+36,C'205,185,255');
    TextLabel("D","DAILY STORYLINE: "+StoryDirection(dayState),DashboardY()+54,clrWhite);
-   TextLabel("DL",(ManualDailySupport>0?"MANUAL D1 support: ":"D1 support: ")+(dayState.support>0?P(dayState.support):"--")+"   D1 resistance: "+(dayState.resistance>0?P(dayState.resistance):"--")+"  [orange dash-dot]",DashboardY()+72,C'255,205,140');
+   TextLabel("DL",(ManualDailySupport>0?"MANUAL D1 support: ":"D1 support: ")+(dayState.support>0?P(dayState.support):"not found")+"   D1 resistance: "+(dayState.resistance>0?P(dayState.resistance):"not found")+"  [orange dash-dot]",DashboardY()+72,C'255,205,140');
    string buyArea=!showBuy ? "hidden (counter-daily)" : (nearSupport.valid ? P(nearSupport.price-halfWidth)+" - "+P(nearSupport.price+halfWidth)+"  (centre "+P(nearSupport.price)+")" : "not found");
    string sellArea=!showSell ? "hidden (counter-daily)" : (nearResistance.valid ? P(nearResistance.price-halfWidth)+" - "+P(nearResistance.price+halfWidth)+"  (centre "+P(nearResistance.price)+")" : "not found");
    TextLabel("H4BUY","H4 POTENTIAL BUY AREA:  "+buyArea,DashboardY()+90,clrPaleGreen);
@@ -1246,21 +1288,24 @@ void Render(const MqlTick &tick)
    string evidence=dayState.confirmed>0 ? "D1 "+(dayState.direction>0?"support":"resistance")+" "+P(dayState.basis)+" ("+dayState.basisKind+")"+" | rejection "+TimeToString(dayState.rejectionStart,TIME_DATE|TIME_MINUTES)+" | H4 "+dayState.breakType+" close "+TimeToString(dayState.breakClose,TIME_DATE|TIME_MINUTES) : "D1 evidence: no complete matching event in history";
    TextLabel("D_EVIDENCE",evidence,DashboardY()+504,clrSilver);
    TextLabel("D_ORIGIN",dayState.confirmed>0 ? "D1 basis known "+TimeToString(dayState.basisFormed,TIME_DATE|TIME_MINUTES)+" | flip "+(dayState.basisFlipped>0?TimeToString(dayState.basisFlipped,TIME_DATE|TIME_MINUTES):"none")+" | close "+TimeToString(dayState.confirmed,TIME_DATE|TIME_MINUTES) : "",DashboardY()+522,clrSilver);
-   TextLabel("D_NOTICE",dayState.review?"D1 REVIEW: bias carried; new plan suppressed":"Snapshot labels are not live daily flips; inspect current price.",DashboardY()+540,dayState.review?clrOrange:clrSilver);
-   string supTrace=ManualDailySupport>0 ? "MANUAL support "+P(dayState.support)+" | not validated; does not change daily bias" : (dayState.support>0 ? "D1 support "+P(dayState.support)+" ("+dayState.supportKind+") | flip "+(dayState.supportFlipped>0?TimeToString(dayState.supportFlipped,TIME_DATE|TIME_MINUTES):"none")+" | rejected "+TimeToString(dayState.supportReject,TIME_DATE|TIME_MINUTES)+(dayState.supportBasis?" | bias basis":"") : "D1 support: no eligible completed wick rejection");
-   string resTrace=dayState.resistance>0 ? "D1 resistance "+P(dayState.resistance)+" ("+dayState.resistanceKind+") | flip "+(dayState.resistanceFlipped>0?TimeToString(dayState.resistanceFlipped,TIME_DATE|TIME_MINUTES):"none")+" | rejected "+TimeToString(dayState.resistanceReject,TIME_DATE|TIME_MINUTES)+(dayState.resistanceBasis?" | bias basis":"") : "D1 resistance: no eligible completed wick rejection";
+   TextLabel("D_NOTICE",dayState.review?"D1 REVIEW: bias carried; new plan suppressed":"Levels follow Bid; story uses completed snapshot, not live flips.",DashboardY()+540,dayState.review?clrOrange:clrSilver);
+   string supTrace=ManualDailySupport>0 ? (dayState.support>0 ? "MANUAL support "+P(dayState.support)+" | not validated; does not change daily bias" : "MANUAL support not displayed: above Bid") : (dayState.support>0 ? "D1 support "+P(dayState.support)+" ("+dayState.supportKind+") | flip "+(dayState.supportFlipped>0?TimeToString(dayState.supportFlipped,TIME_DATE|TIME_MINUTES):"none")+" | rejected "+TimeToString(dayState.supportReject,TIME_DATE|TIME_MINUTES)+(dayState.supportBasis?" | bias basis":"") : "D1 support: no eligible level at or below Bid");
+   string resTrace=dayState.resistance>0 ? "D1 resistance "+P(dayState.resistance)+" ("+dayState.resistanceKind+") | flip "+(dayState.resistanceFlipped>0?TimeToString(dayState.resistanceFlipped,TIME_DATE|TIME_MINUTES):"none")+" | rejected "+TimeToString(dayState.resistanceReject,TIME_DATE|TIME_MINUTES)+(dayState.resistanceBasis?" | bias basis":"") : "D1 resistance: no eligible level at or above Bid";
    TextLabel("D_SUP_TRACE",supTrace,DashboardY()+558,clrSilver);
    TextLabel("D_RES_TRACE",resTrace,DashboardY()+576,clrSilver);
    TextLabel("D_ORIGINS","D1 source candles: support "+(dayState.supportOrigin>0?TimeToString(dayState.supportOrigin,TIME_DATE|TIME_MINUTES):"--")+" | resistance "+(dayState.resistanceOrigin>0?TimeToString(dayState.resistanceOrigin,TIME_DATE|TIME_MINUTES):"--"),DashboardY()+594,clrSilver);
    string pOrigins=showPlan ? "Plan source candles: entry "+TimeToString(setup.entryOrigin,TIME_DATE|TIME_MINUTES)+" | target "+TimeToString(setup.targetOrigin,TIME_DATE|TIME_MINUTES) : "";
    TextLabel("PLAN_ORIGINS",pOrigins,DashboardY()+612,clrSilver);
    TextLabel("STOP_ORIGIN",showPlan ? "Stop basis: "+setup.stopSource+" | source "+TimeToString(setup.stopOrigin,TIME_DATE|TIME_MINUTES) : "",DashboardY()+630,clrSilver);
+   string weekEvidence=weekState.confirmed>0 ? "W1 "+(weekState.direction>0?"support":"resistance")+" "+P(weekState.basis)+" | rejection "+TimeToString(weekState.rejectionStart,TIME_DATE|TIME_MINUTES)+" | D1 "+weekState.breakType+" close "+TimeToString(weekState.breakClose,TIME_DATE|TIME_MINUTES) : "W1 evidence: no complete matching event in history";
+   TextLabel("W_EVIDENCE",weekEvidence,DashboardY()+648,clrSilver);
    DrawDailyStoryCentre();
    ChartRedraw();
 }
 void ClearLiveLevelWatches();
 void ClearComputed()
 {
+   ArrayResize(dailyStoryLevels,0); ArrayResize(weeklyStoryLevels,0);
    ClearLiveLevelWatches();
    weekState.direction=0; weekState.support=0; weekState.resistance=0; weekState.confirmed=0; weekState.enough=false; weekState.review=false; weekState.supportOrigin=0; weekState.resistanceOrigin=0;
    asiaReferencePrice=0; asiaReferenceTime=0;
@@ -1593,20 +1638,12 @@ void Evaluate()
       dayState=BuildFlipStory(cachedD1,cachedH4,PeriodSeconds(PERIOD_D1),PeriodSeconds(PERIOD_H4),true,asiaSnapshot,asiaReferencePrice);
       // Snapshot diagnostics are in Experts; dates are broker-server times.
       if(midnight!=lastAsiaSnapshot || !historyReady)
-         Print("MP SNR 1.26 D1 snapshot ",TimeToString(asiaSnapshot,TIME_DATE|TIME_MINUTES),
+         Print("MP SNR 1.27 D1 snapshot ",TimeToString(asiaSnapshot,TIME_DATE|TIME_MINUTES),
                " support=",P(dayState.support)," origin=",TimeToString(dayState.supportOrigin,TIME_DATE|TIME_MINUTES),
                " kind=",dayState.supportKind," flip=",(dayState.supportFlipped>0?TimeToString(dayState.supportFlipped,TIME_DATE|TIME_MINUTES):"none"),
                " rejection-end=",TimeToString(dayState.supportReject,TIME_DATE|TIME_MINUTES),
                " bias=",StoryDirection(dayState)," basis=",P(dayState.basis),
                " recent-rule=",(RecentDailyStructure?"on":"off"));
-      // Optional USER-supplied price overrides display/alerts only; no claim of
-      // validated RBS or effect on the computed daily bias/confirmation.
-      if(ManualDailySupport>0)
-      {
-         dayState.support=RoundPrice(ManualDailySupport);
-         dayState.supportOrigin=ManualSupportOrigin>0?ManualSupportOrigin:asiaSnapshot;
-         dayState.supportReject=0; dayState.supportFlipped=0; dayState.supportBasis=false; dayState.supportKind="MANUAL";
-      }
       int k=ArraySize(cachedH4)-2;
       currentATR=ATR(cachedH4,k,ATRPeriod);
       if(!weekState.enough || !dayState.enough || currentATR<=0)
@@ -1624,6 +1661,7 @@ void Evaluate()
       { diagnostic="Waiting for updated H1 history"; historyReady=false; ClearComputed(); Render(tick); return; }
       lastH1=currentH1;
    }
+   RefreshStoryPriceLevels(tick.bid);
    // Refresh the current incomplete H4 bar for possible-touch status; its OHLC is
    // never used for storyline or confirmation.
    int last=ArraySize(cachedH4)-1;
@@ -1653,6 +1691,14 @@ void OnTimer()
    if(MonitorDataCurrent(tick)) MonitorGroups(tick); else ArrayResize(mgroups,0);
    MonitorPublish(tick,true);
 }
+// Avoid publishing levels from a prior bar or stale/disconnected quote.
+bool StoryTickCurrent(const MqlTick &t)
+{
+   if(!historyReady || !TerminalInfoInteger(TERMINAL_CONNECTED) || t.bid<=0 || t.ask<=0 || TimeCurrent()-t.time>MaxQuoteAgeSeconds) return false;
+   datetime midnight=(datetime)(((long)TimeCurrent()/86400)*86400);
+   return iTime(_Symbol,PERIOD_H1,0)==lastH1 && iTime(_Symbol,PERIOD_H4,0)==lastH4 &&
+          iTime(_Symbol,PERIOD_D1,0)==lastDay && iTime(_Symbol,PERIOD_W1,0)==lastWeek && midnight==lastAsiaSnapshot;
+}
 void OnTick()
 {
    // Cross/touch sampling uses actual ticks; the strategy state is refreshed by timer.
@@ -1661,7 +1707,7 @@ void OnTick()
    {
       MonitorTickArrived();
       TouchedTick(t);
-      if(historyReady) ProcessAlerts(t);
+      if(historyReady) { ProcessAlerts(t); if(StoryTickCurrent(t) && RefreshStoryPriceLevels(t.bid)) Render(t); }
       bool changed=MonitorAdvance(t); MonitorPublish(t,changed);
    }
 }
