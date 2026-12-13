@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   ArrowRight,
@@ -294,6 +295,10 @@ export default function SnrStrategyPage() {
           covers the framework, the key-level units, the refinement workflow and worked examples.
           Parts 2–3 add trend-line confluence, timing and storylines. Parts 4–5 develop H4/H1 confirmation and replay practice; detailed decision-point filters and entry classifications remain deferred.
         </p>
+        <div className="mt-6 rounded-2xl border border-emerald-400/20 bg-emerald-400/[0.06] p-4 sm:flex sm:items-center sm:justify-between sm:gap-5">
+          <div><p className="text-sm font-bold text-emerald-100">Need a clearer entry process?</p><p className="mt-1 text-xs leading-5 text-slate-400">Study the M5 sweep, reclaim, structure break and retest sequence.</p></div>
+          <Link href="/admin/strategy/snr-strategy/entry-guide" className="mt-3 inline-flex shrink-0 items-center gap-2 rounded-xl bg-emerald-400 px-4 py-2.5 text-xs font-bold text-[#071711] transition hover:bg-emerald-300 sm:mt-0">Open entry guide <ArrowRight className="h-3.5 w-3.5"/></Link>
+        </div>
         <div className="mt-6 grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-slate-800 bg-[#090f17] p-4">
             <p className="text-xs uppercase tracking-wider text-slate-500">Direction timeframes</p>
