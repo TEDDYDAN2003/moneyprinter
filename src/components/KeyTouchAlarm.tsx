@@ -127,16 +127,39 @@ export function KeyTouchAlarm({ data, bridgeError, shifts }: { data: MonitorResp
   }
   function stopAlarms() {
     const el=audio.current; if(el) { el.pause(); el.currentTime=0; }
-    acked.current=Array.from(new Set([...acked.current,...pendingRef.current.map(e=>e.id)])).slice(-1000);
+    const realIds=pendingRef.current.filter(e=>!e.id.startsWith("test-alarm-")).map(e=>e.id);
     let saved=true;
-    try { localStorage.setItem(ACKED,JSON.stringify(acked.current)); } catch { saved=false; }
+    if(realIds.length) {
+      acked.current=Array.from(new Set([...acked.current,...realIds])).slice(-1000);
+      try { localStorage.setItem(ACKED,JSON.stringify(acked.current)); } catch { saved=false; }
+    }
     replacePending([]);
     if(!saved) setStorageProblem("Could not save acknowledgements locally; an alarm may reappear after a reload.");
+  }
+  function triggerTestAlarm() {
+    const nowSec=Math.floor(Date.now()/1000);
+    const id=`test-alarm-${Date.now()}`;
+    known.current.add(id);
+    const testEvent: PendingKeyAlarm = {
+      id,
+      utc: nowSec,
+      serverTime: nowSec,
+      direction: "BUY",
+      touched: 2650.0,
+      outer: 2650.5,
+      label: "Test alarm (manual check)",
+      members: "Simulated key-level touch · 2650.5",
+      symbol: "TEST · XAUUSD",
+      chartId: "test-chart",
+      server: "local-test",
+      stale: false,
+    };
+    replacePending([...pendingRef.current, testEvent]);
   }
   const waitingFor=bridgeError ? "Bridge disconnected" : !data?.enabled ? "Local bridge unavailable" : !anyLive ? "Waiting for a fresh MT5 chart" : !supports ? "Install the key-alarm EA to enable touch events" : audioReady ? "Armed · listening for first key touches" : "Sound not enabled";
   return <>
     <section className="rounded-2xl border border-slate-800 bg-[#0d141d] p-4 sm:p-5" aria-labelledby="key-alarm-title">
-      <div className="flex flex-wrap items-start justify-between gap-4"><div><div className="flex items-center gap-2"><BellRing className="h-4 w-4 text-amber-400"/><h2 id="key-alarm-title" className="text-sm font-semibold text-white">Monitoring alarms</h2><span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${audioReady && supports && !bridgeError ? "border-emerald-500/30 text-emerald-300" : "border-amber-500/30 text-amber-300"}`}>{waitingFor}</span></div><p className="mt-2 max-w-3xl text-xs leading-5 text-slate-400">First touches of displayed BUY/SELL key candidates and major signal shifts sound here. Touches alert once per grouped zone and chart until invalidated; plan-only levels are excluded. The alarm repeats until you stop it.</p></div><div className="flex flex-wrap items-center gap-2"><label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-200 hover:border-slate-500"><Upload className="h-3.5 w-3.5"/>{sound ? "Change sound" : "Import chosen sound"}<input type="file" accept="audio/wav,audio/mpeg,audio/ogg,audio/mp4,.wav,.mp3,.ogg,.m4a" className="sr-only" onChange={importSound}/></label><button type="button" onClick={enableSound} disabled={!sound} className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"><Volume2 className="h-3.5 w-3.5"/>{audioReady ? "Sound enabled" : "Enable sound"}</button></div></div>
+      <div className="flex flex-wrap items-start justify-between gap-4"><div><div className="flex items-center gap-2"><BellRing className="h-4 w-4 text-amber-400"/><h2 id="key-alarm-title" className="text-sm font-semibold text-white">Monitoring alarms</h2><span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${audioReady && supports && !bridgeError ? "border-emerald-500/30 text-emerald-300" : "border-amber-500/30 text-amber-300"}`}>{waitingFor}</span></div><p className="mt-2 max-w-3xl text-xs leading-5 text-slate-400">First touches of displayed BUY/SELL key candidates and major signal shifts sound here. Touches alert once per grouped zone and chart until invalidated; plan-only levels are excluded. The alarm repeats until you stop it.</p></div><div className="flex flex-wrap items-center gap-2"><label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-200 hover:border-slate-500"><Upload className="h-3.5 w-3.5"/>{sound ? "Change sound" : "Import chosen sound"}<input type="file" accept="audio/wav,audio/mpeg,audio/ogg,audio/mp4,.wav,.mp3,.ogg,.m4a" className="sr-only" onChange={importSound}/></label><button type="button" onClick={enableSound} disabled={!sound} className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"><Volume2 className="h-3.5 w-3.5"/>{audioReady ? "Sound enabled" : "Enable sound"}</button><button type="button" onClick={triggerTestAlarm} className="inline-flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/20"><BellRing className="h-3.5 w-3.5"/>Test alarm</button></div></div>
       <p className="mt-3 text-[11px] leading-5 text-slate-500">{sound ? <>Local sound: <span className="text-slate-300">{sound.name || "Imported audio"}</span>. </> : <>Download <strong className="text-slate-300">Urgent simple tone loop</strong> from <a href={MIXKIT_URL} target="_blank" rel="noopener noreferrer" className="text-emerald-400 underline">Mixkit</a>, then import the downloaded file here. It stays in this browser. </>}Leave this tab, the local server and MT5 open. Browser audio permission and a fresh chart are required.</p>
       {(problem || storageProblem) && <p role="alert" className="mt-2 text-xs leading-5 text-amber-300">{problem} {storageProblem}</p>}
     </section>
