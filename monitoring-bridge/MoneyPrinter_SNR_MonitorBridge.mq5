@@ -1204,6 +1204,7 @@ void ControlButton(const string tag,const string caption,const int right,const i
 #define CF_CHART 0
 #define CF_NOW TimeCurrent()
 #include "snr_confluence.mqh"
+#include "asian_liquidity.mqh"
 
 void DrawControls()
 {
@@ -1257,6 +1258,7 @@ void Render(const MqlTick &tick)
    DrawPlan();
    UpdateAutoTrends();
    CFRender(tick.bid);
+   AsianLiquidityRender();
    TouchedValidate();
    KeyAlarmValidate();
    BeginChartLabels();
