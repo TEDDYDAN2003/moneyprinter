@@ -1205,6 +1205,7 @@ void ControlButton(const string tag,const string caption,const int right,const i
 #define CF_NOW TimeCurrent()
 #include "snr_confluence.mqh"
 #include "asian_liquidity.mqh"
+#include "auto_zones.mqh"
 
 void DrawControls()
 {
@@ -1259,6 +1260,7 @@ void Render(const MqlTick &tick)
    UpdateAutoTrends();
    CFRender(tick.bid);
    AsianLiquidityRender();
+   AutoZoneRender();
    TouchedValidate();
    KeyAlarmValidate();
    BeginChartLabels();
@@ -1266,8 +1268,8 @@ void Render(const MqlTick &tick)
    {
       string num=IntegerToString(i+1);
       color buyCol=TouchedColor(1,buyLevels[i],SupportColor), sellCol=TouchedColor(-1,sellLevels[i],ResistanceColor);
-      HLine("BUY_KEY_"+num,showBuy && buyLevels[i].valid?buyLevels[i].price:0,buyCol,STYLE_DOT,buyLevels[i].origin);
-      HLine("SELL_KEY_"+num,showSell && sellLevels[i].valid?sellLevels[i].price:0,sellCol,STYLE_DOT,sellLevels[i].origin);
+      HLine("BUY_KEY_"+num,ShowAutoZoneRectangles?0:(showBuy && buyLevels[i].valid?buyLevels[i].price:0),buyCol,STYLE_DOT,buyLevels[i].origin);
+      HLine("SELL_KEY_"+num,ShowAutoZoneRectangles?0:(showSell && sellLevels[i].valid?sellLevels[i].price:0),sellCol,STYLE_DOT,sellLevels[i].origin);
       ChartLevelLabel("BUY_KEY_"+num,"BUY CAND "+num+" "+buyLevels[i].tf+" "+buyLevels[i].kind+(TouchedIs(1,buyLevels[i])?" / TOUCHED":""),showBuy && buyLevels[i].valid?buyLevels[i].price:0,buyCol,2,buyLevels[i].origin);
       ChartLevelLabel("SELL_KEY_"+num,"SELL CAND "+num+" "+sellLevels[i].tf+" "+sellLevels[i].kind+(TouchedIs(-1,sellLevels[i])?" / TOUCHED":""),showSell && sellLevels[i].valid?sellLevels[i].price:0,sellCol,2,sellLevels[i].origin);
       string tf=i==0?"H1":(i==1?"H4":"D1");
@@ -1648,8 +1650,8 @@ void ProcessAlerts(const MqlTick &tick)
    for(int i=0;i<3;i++)
    {
       string num=IntegerToString(i+1);
-      HorizontalWatch(4+i,"BUY"+num,"BUY candidate "+num,buyLevels[i].price,buyLevels[i].origin,tick,buyLevels[i].valid && SideVisible(1),wait,false);
-      HorizontalWatch(7+i,"SELL"+num,"SELL candidate "+num,sellLevels[i].price,sellLevels[i].origin,tick,sellLevels[i].valid && SideVisible(-1),wait,false);
+      HorizontalWatch(4+i,"BUY"+num,"BUY candidate "+num,buyLevels[i].price,buyLevels[i].origin,tick,!ShowAutoZoneRectangles && buyLevels[i].valid && SideVisible(1),wait,false);
+      HorizontalWatch(7+i,"SELL"+num,"SELL candidate "+num,sellLevels[i].price,sellLevels[i].origin,tick,!ShowAutoZoneRectangles && sellLevels[i].valid && SideVisible(-1),wait,false);
       string tf=i==0?"H1":(i==1?"H4":"D1");
       AutoTrendWatch(10+i,i,"BUY "+tf+" TL",buyTrends[i],tick,SideVisible(1));
       AutoTrendWatch(13+i,3+i,"SELL "+tf+" TL",sellTrends[i],tick,SideVisible(-1));
@@ -1659,6 +1661,7 @@ void ProcessAlerts(const MqlTick &tick)
    HorizontalWatch(17,"STOP","plan stop",setup.stop,setup.stopOrigin,tick,plan,"Review risk/exit; stop is not an order");
    HorizontalWatch(18,"TARGET","plan target",setup.target,setup.targetOrigin,tick,plan,"Review target/exit; no fill assumed");
    WatchManualRays(tick);
+   if(ShowAutoZoneRectangles) AutoZoneWatchAlerts(tick);
    if(plan)
    {
       string key=TimeToString(setup.signalClose,TIME_DATE|TIME_MINUTES)+"_"+IntegerToString(setup.direction);
@@ -1744,6 +1747,7 @@ int OnInit()
    ResetSetup(); tickSize=_Point; InitAlertState(); TouchedInit(); KeyAlarmInit();
    g_panelExpanded=DashboardStartExpanded; g_showLabels=ShowChartLevelLabels; g_showAutoTL=AutoTrendlines; g_showObstacles=ShowObstacleEntries; candidateCacheValid=false; confirmedCacheTime=0;
    CFInit();
+   AutoZoneInit();
    MonitorInit(); EventSetTimer(TimerSeconds); Evaluate();
    MqlTick startTick={}; SymbolInfoTick(_Symbol,startTick); if(historyReady) MonitorGroups(startTick); MonitorPublish(startTick,true);
    Print("MoneyPrinter SNR signal-only EA started. No trading operations are implemented.");
@@ -1785,6 +1789,7 @@ void OnTick()
 void OnChartEvent(const int id,const long &lparam,const double &dparam,const string &sparam)
 {
    if(CFHandleEvent(id,lparam,dparam,sparam)) { Evaluate(); return; }
+   if(AutoZoneHandleEvent(id,sparam)) { Evaluate(); return; }
    if(id==CHARTEVENT_OBJECT_CLICK && sparam==MP+"BTN_LOG")
    {
       g_panelExpanded=!g_panelExpanded;
