@@ -4,7 +4,7 @@ input group "Asian session liquidity levels"
 input bool   ShowAsianLiquidity  = true;         // horizontal Asian high/low liquidity lines with $$$
 input int    AsianStartHourUTC   = 0;            // Asian session open hour (UTC, 0-23)
 input int    AsianEndHourUTC     = 6;            // Asian session close hour (UTC, 0-23)
-input color  AsianLiquidityColor = C'175,185,200';
+input color  AsianLiquidityColor = clrBlack;
 
 void AsianLiquidityDelete()
 {
