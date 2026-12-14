@@ -1807,6 +1807,6 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,const str
       ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
       Evaluate(); return;
    }
-   if(id==CHARTEVENT_OBJECT_DRAG || id==CHARTEVENT_OBJECT_DELETE || id==CHARTEVENT_CHART_CHANGE) Evaluate();
+   if(id==CHARTEVENT_OBJECT_DRAG || id==CHARTEVENT_OBJECT_CHANGE || id==CHARTEVENT_OBJECT_DELETE || id==CHARTEVENT_CHART_CHANGE) Evaluate();
 }
 //+------------------------------------------------------------------+

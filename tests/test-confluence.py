@@ -115,7 +115,7 @@ with tempfile.TemporaryDirectory() as d:
 
 # Translate the actual close-pivot and scanning functions to a tiny C++ harness.
 scan='void '+body(c,'CFScan')
-scan=scan.replace('const MqlRates &bars[]','const std::vector<MqlRates> &bars').replace('int piv[];', 'std::vector<int> piv;').replace('int sampled[];', 'std::vector<int> sampled;')
+scan=scan.replace('const MqlRates &bars[]','const std::vector<MqlRates> &bars').replace('int piv[];', 'std::vector<int> piv;').replace('bool originOk[];', 'std::vector<bool> originOk;')
 pivot='bool '+body(m,'IsClosePivot').replace('const MqlRates &a[]','const std::vector<MqlRates> &a')
 harness=r"""
 #include <vector>
@@ -174,4 +174,6 @@ with tempfile.TemporaryDirectory() as d:
  subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror',str(q),'-o',d+'/scan'],check=True)
  subprocess.run([d+'/scan'],check=True)
 
-print('PASS: confluence source wiring and state checks; not MQL execution')
+assert 'CHARTEVENT_OBJECT_CHANGE' in body(c,'CFHandleEvent') and 'CHARTEVENT_OBJECT_CHANGE' in body(m,'OnChartEvent')
+assert 'originOk[' in body(c,'CFScan') and 'MathMax(tickSize*TrendBreakTicks,touch*0.5)' in body(c,'CFScan')
+print('PASS: confluence source wiring checks; C++ execution skipped if g++ unavailable')

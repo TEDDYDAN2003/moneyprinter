@@ -77,7 +77,7 @@ bool CFHandleEvent(const int id,const long &lparam,const double &dparam,const st
       ObjectSetInteger(CF_CHART,sparam,OBJPROP_STATE,false); CFReset(); return true;
    }
    if(id==CHARTEVENT_KEYDOWN && lparam==27 && cfDrawing) { cfDrawing=false; cfFirst=false; CFReset(); return true; }
-   if((id==CHARTEVENT_OBJECT_DRAG || id==CHARTEVENT_OBJECT_DELETE) && sparam==CFRectName()) { CFReset(); return true; }
+   if((id==CHARTEVENT_OBJECT_DRAG || id==CHARTEVENT_OBJECT_CHANGE || id==CHARTEVENT_OBJECT_DELETE) && sparam==CFRectName()) { CFReset(); return true; }
    if(id!=CHARTEVENT_CLICK || !cfDrawing) return false;
    // Ignore the click which armed the button; other chart tools should be idle.
    if(GetTickCount()-cfArmedAt<200) return true;
@@ -206,67 +206,70 @@ void CFScan(const MqlRates &bars[],const int sec,const int dir,const int tf,cons
    if(sec<=0 || last<first+SwingRight+2 || last<TrendOriginLookback+SwingRight+2) return;
    int piv[]; for(int i=first;i<=last-SwingRight;i++) if(IsClosePivot(bars,i,last,dir)) { int n=ArraySize(piv); ArrayResize(piv,n+1); piv[n]=i; }
    if(tf==1) cfPivH1+=ArraySize(piv); else cfPivH4+=ArraySize(piv);
-   if(ArraySize(piv)>64)
+   int pCount=ArraySize(piv);
+   bool originOk[]; ArrayResize(originOk,pCount);
+   for(int ai=0;ai<pCount;ai++)
    {
-      int sampled[]; ArrayResize(sampled,64); int n=ArraySize(piv);
-      for(int k=0;k<64;k++) sampled[k]=piv[(int)MathFloor((double)k*(n-1)/63.0)];
-      ArrayCopy(piv,sampled); ArrayResize(piv,64);
+      int a=piv[ai]; bool ok=(a>=TrendOriginLookback);
+      if(ok) for(int q=a-TrendOriginLookback;q<a;q++)
+         if((dir>0 && bars[q].close<bars[a].close) || (dir<0 && bars[q].close>bars[a].close)) { ok=false; break; }
+      originOk[ai]=ok;
    }
-   double touch=MathMax(currentATR*KeyTouchATR,tickSize*2), breakTol=tickSize*TrendBreakTicks;
-   for(int ai=0;ai<ArraySize(piv)-1;ai++) for(int bi=ai+1;bi<ArraySize(piv);bi++)
+   double touch=MathMax(currentATR*KeyTouchATR,tickSize*2), breakTol=MathMax(tickSize*TrendBreakTicks,touch*0.5);
+   for(int ai=0;ai<pCount-1;ai++)
    {
-      int a=piv[ai],b=piv[bi]; if(bars[b].time<=bars[a].time) continue;
-      if(a<TrendOriginLookback) { cfOriginRejected++; continue; }
-      bool isOrigin=true;
-      for(int q=a-TrendOriginLookback;q<a;q++)
-         if((dir>0 && bars[q].close<bars[a].close) || (dir<0 && bars[q].close>bars[a].close)) { isOrigin=false; break; }
-      if(!isOrigin) { cfOriginRejected++; continue; }
-      double slope=(bars[b].close-bars[a].close)/(double)(bars[b].time-bars[a].time);
-      if(MathAbs(slope)<1e-12) continue;
-      int regions=CFRegionMatch(bars[a].time,bars[a].close,slope,now,bid); if(regions==0) { cfRegionRejected++; continue; }
-      double excursion=0;
-      for(int j=a+1;j<=b;j++)
+      if(!originOk[ai]) { cfOriginRejected+=(pCount-1-ai); continue; }
+      int a=piv[ai];
+      for(int bi=ai+1;bi<pCount;bi++)
       {
-         double move=dir>0 ? bars[j].close-bars[a].close : bars[a].close-bars[j].close;
-         if(move>excursion) excursion=move;
-      }
-      if(excursion<currentATR*TrendOriginMoveATR) { cfExcursionRejected++; continue; }
-      int broken=-1;
-      for(int j=a+1;j<=last;j++)
-      {
-         double line=bars[a].close+slope*(double)(bars[j].time-bars[a].time);
-         if(dir>0 ? bars[j].close<line-breakTol : bars[j].close>line+breakTol) { broken=j; break; }
-      }
-      // Anchors must be confirmed before a break. Do not count a post-break
-      // swing as evidence that the old continuation line was respected.
-      if(broken>=0 && b+SwingRight>=broken) { cfEarlyBreakRejected++; continue; }
-      int limit=broken>=0?broken-1:last,contacts=0;
-      for(int pi=ai;pi<ArraySize(piv);pi++)
-      {
-         int k=piv[pi]; if(k+SwingRight>limit) continue;
-         double line=bars[a].close+slope*(double)(bars[k].time-bars[a].time);
-         if(MathAbs(bars[k].close-line)<=touch) contacts++;
-      }
-      if(contacts<CFMinContacts) { cfContactsRejected++; continue; }
-      int kind=0; bool invalid=false;
-      if(broken>=0)
-      {
-         kind=1;
-         for(int j=broken+1;j<=last;j++)
+         int b=piv[bi]; if(bars[b].time<=bars[a].time) continue;
+         double slope=(bars[b].close-bars[a].close)/(double)(bars[b].time-bars[a].time);
+         if(MathAbs(slope)<1e-12) continue;
+         int regions=CFRegionMatch(bars[a].time,bars[a].close,slope,now,bid); if(regions==0) { cfRegionRejected++; continue; }
+         double excursion=0;
+         for(int j=a+1;j<=b;j++)
+         {
+            double move=dir>0 ? bars[j].close-bars[a].close : bars[a].close-bars[j].close;
+            if(move>excursion) excursion=move;
+         }
+         if(excursion<currentATR*TrendOriginMoveATR) { cfExcursionRejected++; continue; }
+         int broken=-1;
+         for(int j=a+1;j<=last;j++)
          {
             double line=bars[a].close+slope*(double)(bars[j].time-bars[a].time);
-            bool reclaimed=dir>0 ? bars[j].close>line+breakTol : bars[j].close<line-breakTol;
-            if(reclaimed) { invalid=true; break; }
-            bool touches=bars[j].high>=line-touch && bars[j].low<=line+touch;
-            if(touches && (dir>0 ? bars[j].close<=line : bars[j].close>=line)) kind=2;
+            if(dir>0 ? bars[j].close<line-breakTol : bars[j].close>line+breakTol) { broken=j; break; }
          }
+         // Anchors must be confirmed before a break. Do not count a post-break
+         // swing as evidence that the old continuation line was respected.
+         if(broken>=0 && b+SwingRight>=broken) { cfEarlyBreakRejected++; continue; }
+         int limit=broken>=0?broken-1:last,contacts=0;
+         for(int pi=ai;pi<pCount;pi++)
+         {
+            int k=piv[pi]; if(k+SwingRight>limit) continue;
+            double line=bars[a].close+slope*(double)(bars[k].time-bars[a].time);
+            if(MathAbs(bars[k].close-line)<=touch) contacts++;
+         }
+         if(contacts<CFMinContacts) { cfContactsRejected++; continue; }
+         int kind=0; bool invalid=false;
+         if(broken>=0)
+         {
+            kind=1;
+            for(int j=broken+1;j<=last;j++)
+            {
+               double line=bars[a].close+slope*(double)(bars[j].time-bars[a].time);
+               bool reclaimed=dir>0 ? bars[j].close>line+breakTol : bars[j].close<line-breakTol;
+               if(reclaimed) { invalid=true; break; }
+               bool touches=bars[j].high>=line-touch && bars[j].low<=line+touch;
+               if(touches && (dir>0 ? bars[j].close<=line : bars[j].close>=line)) kind=2;
+            }
+         }
+         if(invalid) { cfReclaimRejected++; continue; }
+         CFLine c; c.t0=bars[a].time; c.t1=bars[b].time; c.p0=bars[a].close; c.p1=bars[b].close;
+         c.atNow=bars[a].close+slope*(double)(now-bars[a].time); c.tf=tf; c.kind=kind; c.contacts=contacts; c.regions=regions;
+         c.score=contacts*100.0+MathMin((double)(bars[b].time-bars[a].time)/sec,500.0)*0.1-(broken>=0?10.0:0.0);
+         cfQualified++;
+         if(!CFDuplicatesExisting(c,now)) CFAdd(c); else cfDuplicate++;
       }
-      if(invalid) { cfReclaimRejected++; continue; }
-      CFLine c; c.t0=bars[a].time; c.t1=bars[b].time; c.p0=bars[a].close; c.p1=bars[b].close;
-      c.atNow=bars[a].close+slope*(double)(now-bars[a].time); c.tf=tf; c.kind=kind; c.contacts=contacts; c.regions=regions;
-      c.score=contacts*100.0+MathMin((double)(bars[b].time-bars[a].time)/sec,500.0)*0.1-(broken>=0?10.0:0.0);
-      cfQualified++;
-      if(!CFDuplicatesExisting(c,now)) CFAdd(c); else cfDuplicate++;
    }
 }
 void CFRender(const double bid)
