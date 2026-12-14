@@ -30,8 +30,8 @@ assert 'CFDeleteLines(); CFReset()' in body(c,'CFRender')
 assert 'OBJPROP_TIMEFRAMES,cfRectVisible?OBJ_ALL_PERIODS:OBJ_NO_PERIODS' in c
 assert 'CFClip(' in body(c,'CFRegionMatch')
 assert 'MathMax((double)left,(double)t0)' in body(c,'CFClip')
-assert 'OBJPROP_RAY_RIGHT,true' in body(c,'CFRender') and 'OBJPROP_RAY_LEFT,false' in body(c,'CFRender')
-assert 'c.t0,c.p0,c.t1,c.p1' in body(c,'CFRender')
+assert 'OBJPROP_RAY_RIGHT,false' in body(c,'CFRender') and 'OBJPROP_RAY_LEFT,false' in body(c,'CFRender')
+assert 'from,pFrom,to,pTo' in body(c,'CFRender')
 assert 'bars[i].time+sec<=now' in body(c,'CFScan')
 assert 'if(!rectangle)' in body(c,'CFRender')
 assert 'CFAnyExistingIntersects(left,right,low,high)' in body(c,'CFRender')
@@ -135,6 +135,7 @@ template<typename T> int ArraySize(const std::vector<T>& x){return x.size();}
 template<typename T> void ArrayResize(std::vector<T>& x,int n){x.resize(n);}
 template<typename T> void ArrayCopy(std::vector<T>& a,const std::vector<T>& b){a=b;}
 int CFRegionMatch(datetime,double,double,datetime,double){return 1;}
+bool CFRect(datetime&,datetime&,double&,double&){return false;}
 bool CFDuplicatesExisting(const CFLine&,datetime){return false;}
 void CFAdd(CFLine &c){lines.push_back(c);}
 """+pivot+'\n'+scan+r"""
@@ -174,6 +175,9 @@ with tempfile.TemporaryDirectory() as d:
  subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror',str(q),'-o',d+'/scan'],check=True)
  subprocess.run([d+'/scan'],check=True)
 
+render=body(c,'CFRender')
+assert 'ObjectCreate(CF_CHART,n,OBJ_TREND,0,from,pFrom,to,pTo)' in render
+assert 'OBJPROP_RAY_RIGHT,false' in render and 'OBJPROP_RAY_LEFT,false' in render
 assert 'CHARTEVENT_OBJECT_CHANGE' in body(c,'CFHandleEvent') and 'CHARTEVENT_OBJECT_CHANGE' in body(m,'OnChartEvent')
 assert 'originOk[' in body(c,'CFScan') and 'MathMax(tickSize*TrendBreakTicks,touch*0.5)' in body(c,'CFScan')
 print('PASS: confluence source wiring checks; C++ execution skipped if g++ unavailable')

@@ -26,33 +26,30 @@ function candidateLevels(snapshot) {
   return result;
 }
 const direction = value => typeof value === 'string' && /^BULLISH(?:\s*\/.*)?$/.test(value) ? 'BULLISH' : typeof value === 'string' && /^BEARISH(?:\s*\/.*)?$/.test(value) ? 'BEARISH' : null;
-function differsAtPrice(a, list, tick) { return !list.some(b => Math.abs(a.price-b.price) < tick*0.5); }
-function describe(before, after, matchAtr=0.25) {
+// Only material directional state changes generate shifts. Candidate ranking
+// and individual levels are context, never a reason to notify.
+function describe(before, after) {
   const reasons=[];
-  const oldDaily=direction(before.daily),newDaily=direction(after.daily);
-  if (oldDaily && newDaily && oldDaily !== newDaily) reasons.push({kind:'DAILY',text:`Daily storyline ${oldDaily} → ${newDaily}`});
-  const tick=Math.max(before.tickSize || 0, after.tickSize || 0);
-  const atr=after.atr;
-  if (Number.isFinite(tick) && tick>0 && Number.isFinite(atr) && atr>0) {
-    const tolerance=Math.max(tick,atr*matchAtr);
-    for (const [from,to] of [['BUY','SELL'],['SELL','BUY']]) {
-      const removed=before.levels[from].filter(x=>differsAtPrice(x,after.levels[from],tick));
-      const added=after.levels[to].filter(x=>differsAtPrice(x,before.levels[to],tick));
-      for (const old of removed) {
-        const closest=added.filter(x=>Math.abs(x.price-old.price)<=tolerance).sort((a,b)=>Math.abs(a.price-old.price)-Math.abs(b.price-old.price))[0];
-        if (closest) reasons.push({kind:'POLARITY',text:`Possible ${from} → ${to} near ${old.price} / ${closest.price}`,from,to,oldPrice:old.price,newPrice:closest.price});
-      }
-    }
-  }
+  const known=x=>typeof x==='string' && !x.includes('REVIEW DATA') && !!direction(x);
+  if (known(before.daily) && known(after.daily) && before.daily!==after.daily)
+    reasons.push({kind:'DAILY',text:`Daily storyline ${before.daily} → ${after.daily}`});
+  const from=before.confirmedSide,to=after.confirmedSide;
+  if ((from==='BUY' || from==='SELL') && (to==='BUY' || to==='SELL') && from!==to)
+    reasons.push({kind:'PLAN',text:`Confirmed plan ${from} → ${to}`,from,to});
   return reasons;
 }
-function project(snapshot) { return {daily:typeof snapshot.daily==='string'?snapshot.daily:'UNKNOWN',tickSize:snapshot.tickSize,atr:snapshot.atr,levels:candidateLevels(snapshot)}; }
+function project(snapshot) {
+  const side=snapshot.confirmedPlan?.side;
+  return {daily:typeof snapshot.daily==='string'?snapshot.daily:'UNKNOWN',
+    confirmedSide:side==='BUY'||side==='SELL'?side:null,
+    tickSize:snapshot.tickSize,atr:snapshot.atr,levels:candidateLevels(snapshot)};
+}
 function validSnapshot(x) {
   return !!(x && x.schema===1 && typeof x.symbol==='string' && x.symbol.length<=80 && typeof x.chartId==='string' && x.account && typeof x.account.id==='string' && typeof x.account.server==='string' && typeof x.ready==='boolean' && Number.isFinite(x.tickSize) && x.tickSize>0 && Number.isFinite(x.atr) && x.atr>0 && Array.isArray(x.groups) && x.groups.length<=8 && x.groups.every(g=>g && Array.isArray(g.levels) && g.levels.length<=4));
 }
 function bodyFor(event) {
   const lines=(side,view) => view.levels[side].length ? view.levels[side].map(x=>`  ${x.price} · ${x.label}`).join('\n') : '  None';
-  return [`MoneyPrinter observed a potential signal shift for ${event.symbol}.`, '', ...event.reasons.map(r=>r.text), '', 'Before:', `Daily: ${event.before.daily}`, 'BUY:',lines('BUY',event.before),'SELL:',lines('SELL',event.before),'', 'After:',`Daily: ${event.after.daily}`,'BUY:',lines('BUY',event.after),'SELL:',lines('SELL',event.after),'', `Observed: ${new Date(event.createdAt).toISOString()}`, 'This is a comparison of visible EA candidates, not a trade signal or confirmation of the cause. Verify price, spread and levels in MT5.'].join('\n');
+  return [`MoneyPrinter observed a potential signal shift for ${event.symbol}.`, '', ...event.reasons.map(r=>r.text), '', 'Before:', `Daily: ${event.before.daily}`, `Confirmed plan: ${event.before.confirmedSide || 'None'}`, 'BUY:',lines('BUY',event.before),'SELL:',lines('SELL',event.before),'', 'After:',`Daily: ${event.after.daily}`,`Confirmed plan: ${event.after.confirmedSide || 'None'}`,'BUY:',lines('BUY',event.after),'SELL:',lines('SELL',event.after),'', `Observed: ${new Date(event.createdAt).toISOString()}`, 'This compares observed EA direction states; it is not an entry signal. Verify price, spread and levels in MT5.'].join('\n');
 }
 function createShiftService(options={}) {
   const folder=options.folder || process.env.MP_MONITOR_DIR || (process.env.APPDATA ? path.join(process.env.APPDATA,'MetaQuotes','Terminal','Common','Files','MoneyPrinterMonitor') : '');
@@ -82,10 +79,17 @@ function createShiftService(options={}) {
   function ingest(snapshot,observedAt=clock()) {
     const key=identity(snapshot);
     if (!validSnapshot(snapshot) || !snapshot.ready || storageError) { if(key) baselines.delete(key); return null; }
-    const next=project(snapshot),old=baselines.get(key); baselines.set(key,{observedAt,value:next});
-    if(!old || observedAt-old.observedAt>STALE_MS || observedAt<old.observedAt) return null;
-    const raw=Number(process.env.MP_SHIFT_MATCH_ATR || '0.25'), tolerance=Number.isFinite(raw)&&raw>0&&raw<=3?raw:0.25;
-    const reasons=describe(old.value,next,tolerance); if(!reasons.length) return null;
+    const next=project(snapshot),old=baselines.get(key);
+    const day=Number.isFinite(snapshot.quoteServerTime) && snapshot.quoteServerTime>0 ? Math.floor(snapshot.quoteServerTime/86400) : null;
+    const continuous=!!old && observedAt>=old.observedAt && observedAt-old.observedAt<=STALE_MS;
+    const remembered=continuous && day!==null && old.day===day ? old.remembered : null;
+    const priorSide=remembered || (continuous ? old.value.confirmedSide : null);
+    baselines.set(key,{observedAt,value:next,day,remembered:next.confirmedSide || remembered});
+    if(!continuous) return null;
+    // A temporary WAIT between two confirmed plans does not hide an intraday
+    // BUY/SELL reversal. Broker-day boundary and data gaps reset the memory.
+    const beforeForReason={...old.value,confirmedSide:day!==null && old.day!==day ? null : priorSide};
+    const reasons=describe(beforeForReason,next); if(!reasons.length) return null;
     const accountHash=h(JSON.stringify([snapshot.account.server,snapshot.account.id]));
     // Collapse duplicate observations from two charts on the same account/symbol.
     const fingerprint=h(JSON.stringify([accountHash,snapshot.symbol,old.value.daily,next.daily,old.value.levels,next.levels,reasons]));
@@ -133,7 +137,7 @@ function createShiftService(options={}) {
     if(!item) return;
     sending=true; lastSend=clock(); item.emailStatus='sending'; item.emailAttempts++; if(!save()) {sending=false; return;}
     try {
-      const r=await sender(item,c);
+      const r=await sender({...item,reasons:item.reasons.filter(r=>r.kind==='DAILY'||r.kind==='PLAN')},c);
       if(r.ok) { item.emailStatus='accepted'; item.emailNote='Accepted by Resend; delivery is not confirmed.'; }
       else if(r.status===429 || r.status>=500) { item.emailStatus=item.emailAttempts<MAX_ATTEMPTS?'retrying':'failed'; item.nextAttemptAt=clock()+Math.min(120000,2000*2**(item.emailAttempts-1)); item.emailNote=`Resend returned ${r.status}; ${item.emailStatus}.`; }
       else { item.emailStatus='failed'; item.emailNote=`Resend returned ${r.status}. Check the key, recipient and verified sender.`; }
@@ -141,12 +145,19 @@ function createShiftService(options={}) {
     finally { save(); sending=false; }
   }
   // If the previous process stopped after starting a request, a retry uses the same idempotency key.
-  for(const event of state.events) if(event.emailStatus==='sending') { event.emailStatus='retrying'; event.nextAttemptAt=0; }
+  let migrated=false;
+  for(const event of state.events) {
+    if (['queued','not_configured','retrying','sending','failed'].includes(event.emailStatus) &&
+        Array.isArray(event.reasons) && !event.reasons.some(r=>r.kind==='DAILY'||r.kind==='PLAN')) {
+      event.emailStatus='suppressed'; event.emailNote='Individual candidate-change email suppressed.'; migrated=true;
+    } else if(event.emailStatus==='sending') { event.emailStatus='retrying'; event.nextAttemptAt=0; migrated=true; }
+  }
+  if(migrated && !storageError) save();
   function list() {
     return { enabled:true, emailConfigured:configured(), storageError, events:state.events.map(({fingerprint,nextAttemptAt,...e})=>e) };
   }
   function markRead(id) { const e=state.events.find(x=>x.id===id); if(!e) return false; const old=e.readAt; e.readAt=e.readAt||clock(); if(!save()) { e.readAt=old; return false; } return true; }
-  function retry(id) { const e=state.events.find(x=>x.id===id); if(!e || e.emailStatus==='accepted' || e.emailStatus==='sending') return false; e.emailStatus=configured()?'queued':'not_configured';e.emailAttempts=0;e.nextAttemptAt=0;delete e.emailNote;return save(); }
+  function retry(id) { const e=state.events.find(x=>x.id===id); if(!e || e.emailStatus==='accepted' || e.emailStatus==='sending' || e.emailStatus==='suppressed') return false; e.emailStatus=configured()?'queued':'not_configured';e.emailAttempts=0;e.nextAttemptAt=0;delete e.emailNote;return save(); }
   function start() { if(!timer) {tick().catch(()=>{});timer=setInterval(()=>tick().catch(()=>{}),2000);timer.unref();} }
   function stop() { if(timer) clearInterval(timer);timer=null; }
   return {start,stop,tick,deliver,ingest,list,markRead,retry};

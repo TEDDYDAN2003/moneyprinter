@@ -50,7 +50,7 @@ export function buildRows(snapshots: Snapshot[]): MonitorRow[] {
 }
 
 export interface ShiftLevel { price: number; origin: number; label: string }
-export interface ShiftView { daily: string; tickSize: number; atr: number; levels: { BUY: ShiftLevel[]; SELL: ShiftLevel[] } }
-export interface ShiftReason { kind: 'DAILY' | 'POLARITY'; text: string; from?: string; to?: string; oldPrice?: number; newPrice?: number }
-export interface SignalShift { id: string; symbol: string; chartId: string; createdAt: number; reasons: ShiftReason[]; before: ShiftView; after: ShiftView; readAt: number | null; emailStatus: 'queued' | 'not_configured' | 'sending' | 'accepted' | 'retrying' | 'failed'; emailAttempts: number; emailNote?: string }
+export interface ShiftView { daily: string; confirmedSide?: MonitorDirection | null; tickSize: number; atr: number; levels: { BUY: ShiftLevel[]; SELL: ShiftLevel[] } }
+export interface ShiftReason { kind: 'DAILY' | 'POLARITY' | 'PLAN'; text: string; from?: string; to?: string; oldPrice?: number; newPrice?: number }
+export interface SignalShift { id: string; symbol: string; chartId: string; createdAt: number; reasons: ShiftReason[]; before: ShiftView; after: ShiftView; readAt: number | null; emailStatus: 'queued' | 'not_configured' | 'sending' | 'accepted' | 'retrying' | 'failed' | 'suppressed'; emailAttempts: number; emailNote?: string }
 export interface ShiftResponse { enabled: boolean; emailConfigured: boolean; storageError: string; events: SignalShift[] }
