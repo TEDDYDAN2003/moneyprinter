@@ -4,7 +4,7 @@ input group "Asian session liquidity levels"
 input bool   ShowAsianLiquidity  = true;         // horizontal Asian high/low liquidity lines with $$$
 input int    AsianStartHourUTC   = 0;            // Asian session open hour (UTC, 0-23)
 input int    AsianEndHourUTC     = 6;            // Asian session close hour (UTC, 0-23)
-input color  AsianLiquidityColor = clrBlack;
+input color  AsianLineColor      = clrBlack;     // Asian liquidity line & $$$ color
 
 void AsianLiquidityDelete()
 {
@@ -21,9 +21,9 @@ void AsianLiquiditySegment(const string name,const datetime tStart,const datetim
    ObjectMove(0,name,1,tEnd,price);
    ObjectSetInteger(0,name,OBJPROP_RAY_LEFT,false);
    ObjectSetInteger(0,name,OBJPROP_RAY_RIGHT,false);
-   ObjectSetInteger(0,name,OBJPROP_COLOR,AsianLiquidityColor);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,AsianLineColor);
    ObjectSetInteger(0,name,OBJPROP_STYLE,STYLE_SOLID);
-   ObjectSetInteger(0,name,OBJPROP_WIDTH,1);
+   ObjectSetInteger(0,name,OBJPROP_WIDTH,2);
    ObjectSetInteger(0,name,OBJPROP_SELECTABLE,false);
    ObjectSetInteger(0,name,OBJPROP_HIDDEN,true);
    ObjectSetString(0,name,OBJPROP_TOOLTIP,tip);
@@ -34,10 +34,10 @@ void AsianLiquidityLabel(const string name,const datetime tMid,const double pric
    if(ObjectFind(0,name)<0) ObjectCreate(0,name,OBJ_TEXT,0,tMid,price);
    ObjectMove(0,name,0,tMid,price);
    ObjectSetString(0,name,OBJPROP_TEXT,"$$$");
-   ObjectSetString(0,name,OBJPROP_FONT,"Arial");
-   ObjectSetInteger(0,name,OBJPROP_FONTSIZE,8);
+   ObjectSetString(0,name,OBJPROP_FONT,"Arial Bold");
+   ObjectSetInteger(0,name,OBJPROP_FONTSIZE,9);
    ObjectSetInteger(0,name,OBJPROP_ANCHOR,anchor);
-   ObjectSetInteger(0,name,OBJPROP_COLOR,AsianLiquidityColor);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,AsianLineColor);
    ObjectSetInteger(0,name,OBJPROP_SELECTABLE,false);
    ObjectSetInteger(0,name,OBJPROP_HIDDEN,true);
    ObjectSetString(0,name,OBJPROP_TOOLTIP,tip);
