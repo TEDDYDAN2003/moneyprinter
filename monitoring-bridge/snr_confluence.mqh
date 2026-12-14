@@ -4,7 +4,7 @@
 input group "Rectangle trendline confluence"
 input double CFMaxDistanceATR=1.5;   // deprecated; retained for saved input compatibility
 input double CFKeyHorizonHours=24.0; // deprecated; retained for saved input compatibility
-input int CFMaxLines=12;             // max drawn H1+H4 candidate lines
+input int CFMaxLines=6;             // max drawn H1+H4 candidate lines
 input color CFH1Color=clrGreen;
 input color CFH4Color=clrDodgerBlue;
 
@@ -94,14 +94,41 @@ bool CFIntersects(const datetime t0,const double p0,const double slope,const dat
    double a=p0+slope*(double)(left-t0), b=p0+slope*(double)(right-t0);
    return MathMax(a,b)>=low && MathMin(a,b)<=high;
 }
+// Clip the rightward ray to the rectangle, in both time and price.
+// MT5 datetime has one-second resolution, so round the entry inward/up and
+// exit inward/down. A point-only touch cannot form a visible trend segment.
+bool CFClip(const datetime t0,const double p0,const double slope,const datetime left,const datetime right,const double low,const double high,datetime &from,datetime &to,double &pFrom,double &pTo)
+{
+   from=0; to=0; pFrom=0; pTo=0;
+   if(right<left || high<low) return false;
+   double begin=MathMax((double)left,(double)t0), end=(double)right;
+   if(MathAbs(slope)<1e-15)
+   {
+      if(p0<low || p0>high) return false;
+   }
+   else
+   {
+      double x=(double)t0+(low-p0)/slope, y=(double)t0+(high-p0)/slope;
+      begin=MathMax(begin,MathMin(x,y)); end=MathMin(end,MathMax(x,y));
+   }
+   if(end<begin) return false;
+   from=(datetime)MathCeil(begin); to=(datetime)MathFloor(end);
+   if(to<=from) return false;
+   pFrom=p0+slope*(double)(from-t0); pTo=p0+slope*(double)(to-t0);
+   // Tiny arithmetic noise at an edge is clamped inward, never outside.
+   double eps=MathMax(1e-12,MathMax(MathAbs(low),MathAbs(high))*1e-12);
+   if(pFrom<low-eps || pFrom>high+eps || pTo<low-eps || pTo>high+eps) return false;
+   pFrom=MathMax(low,MathMin(high,pFrom)); pTo=MathMax(low,MathMin(high,pTo));
+   return true;
+}
 // Additional candidates are exclusively for the drawn bounded area; key-level
 // candidates continue to use their original selector and drawing path.
 int CFRegionMatch(const datetime t0,const double p0,const double slope,const datetime now,const double bid)
 {
    datetime left=0,right=0; double low=0,high=0;
    if(!CFRect(left,right,low,high)) return 0;
-   datetime start=(datetime)MathMax((double)left,(double)t0);
-   return (right>=start && CFIntersects(t0,p0,slope,start,right,low,high)) ? 1 : 0;
+   datetime from=0,to=0; double pFrom=0,pTo=0;
+   return CFClip(t0,p0,slope,left,right,low,high,from,to,pFrom,pTo) ? 1 : 0;
 }
 bool CFExistingVisible(const TrendCandidate &tr,const int dir)
 {
@@ -139,13 +166,20 @@ bool CFDuplicatesExisting(const CFLine &c,const datetime now)
 }
 void CFAdd(CFLine &candidate)
 {
-   // Deduplicate near-identical lines in the same timeframe by their current
-   // and one-H4-ahead values; retain the higher scoring representative.
-   double cSlope=(candidate.p1-candidate.p0)/(double)(candidate.t1-candidate.t0);
+   // Consolidate nearly coincident same-timeframe lines within the rectangle,
+   // comparing their values at BOTH time edges so intersecting lines survive.
+   datetime left=0,right=0; double low=0,high=0;
+   if(!CFRect(left,right,low,high)) return;
+   double tolerance=MathMax(tickSize*2,currentATR*KeyTouchATR);
+   double cs=(candidate.p1-candidate.p0)/(double)(candidate.t1-candidate.t0);
+   double cLeft=candidate.p0+cs*(double)(left-candidate.t0);
+   double cRight=candidate.p0+cs*(double)(right-candidate.t0);
    for(int i=0;i<ArraySize(cfLines);i++) if(cfLines[i].tf==candidate.tf)
    {
       double slope=(cfLines[i].p1-cfLines[i].p0)/(double)(cfLines[i].t1-cfLines[i].t0);
-      if(MathAbs(cfLines[i].atNow-candidate.atNow)<=tickSize*2 && MathAbs((slope-cSlope)*14400.0)<=tickSize*2)
+      double otherLeft=cfLines[i].p0+slope*(double)(left-cfLines[i].t0);
+      double otherRight=cfLines[i].p0+slope*(double)(right-cfLines[i].t0);
+      if(MathAbs(cLeft-otherLeft)<=tolerance && MathAbs(cRight-otherRight)<=tolerance)
       { if(candidate.score>cfLines[i].score) cfLines[i]=candidate; return; }
    }
    int n=ArraySize(cfLines);
@@ -154,8 +188,9 @@ void CFAdd(CFLine &candidate)
    if(n>0 && candidate.score>cfLines[worst].score) cfLines[worst]=candidate;
 }
 // Use the prior selector's origin, excursion, confirmed-pivot contacts and
-// break-episode scoring, but match the rectangle instead of a key/session band.
-// A later reclaim clears the current break state; later breaks can start anew.
+// break scoring, but match the rectangle instead of a key/session band.
+// Both anchors and all counted contacts must be confirmed before the first
+// close-break. Once broken, a closing reclaim invalidates that break candidate.
 void CFScan(const MqlRates &bars[],const int sec,const int dir,const int tf,const datetime now,const double bid)
 {
    int total=ArraySize(bars),last=-1; for(int i=0;i<total-1;i++) if(bars[i].time+sec<=now) last=i;
@@ -186,35 +221,40 @@ void CFScan(const MqlRates &bars[],const int sec,const int dir,const int tf,cons
          if(move>excursion) excursion=move;
       }
       if(excursion<currentATR*TrendOriginMoveATR) continue;
-      int contacts=0,breaks=0,kind=0; bool wrong=false;
+      int broken=-1;
+      for(int j=a+1;j<=last;j++)
+      {
+         double line=bars[a].close+slope*(double)(bars[j].time-bars[a].time);
+         if(dir>0 ? bars[j].close<line-breakTol : bars[j].close>line+breakTol) { broken=j; break; }
+      }
+      // Anchors must be confirmed before a break. Do not count a post-break
+      // swing as evidence that the old continuation line was respected.
+      if(broken>=0 && b+SwingRight>=broken) continue;
+      int limit=broken>=0?broken-1:last,contacts=0;
       for(int pi=ai;pi<ArraySize(piv);pi++)
       {
-         int k=piv[pi]; double line=bars[a].close+slope*(double)(bars[k].time-bars[a].time);
+         int k=piv[pi]; if(k+SwingRight>limit) continue;
+         double line=bars[a].close+slope*(double)(bars[k].time-bars[a].time);
          if(MathAbs(bars[k].close-line)<=touch) contacts++;
       }
-      if(contacts<TrendMinContacts) continue;
-      for(int j=a+1;j<=last;j++)
+      if(contacts<MathMax(2,TrendMinContacts)) continue;
+      int kind=0; bool invalid=false;
+      if(broken>=0)
       {
-         double line=bars[a].close+slope*(double)(bars[j].time-bars[a].time);
-         bool broken=dir>0 ? bars[j].close<line-breakTol : bars[j].close>line+breakTol;
-         if(broken && !wrong) breaks++;
-         wrong=broken;
+         kind=1;
+         for(int j=broken+1;j<=last;j++)
+         {
+            double line=bars[a].close+slope*(double)(bars[j].time-bars[a].time);
+            bool reclaimed=dir>0 ? bars[j].close>line+breakTol : bars[j].close<line-breakTol;
+            if(reclaimed) { invalid=true; break; }
+            bool touches=bars[j].high>=line-touch && bars[j].low<=line+touch;
+            if(touches && (dir>0 ? bars[j].close<=line : bars[j].close>=line)) kind=2;
+         }
       }
-      // Classify the latest break/retest episode across completed bars; both
-      // anchors still have to be confirmed before a candidate can be drawn.
-      for(int j=a+1;j<=last;j++)
-      {
-         double line=bars[a].close+slope*(double)(bars[j].time-bars[a].time);
-         bool broken=dir>0 ? bars[j].close<line-breakTol : bars[j].close>line+breakTol;
-         bool reclaimed=dir>0 ? bars[j].close>line+breakTol : bars[j].close<line-breakTol;
-         if(kind==0 && broken) { kind=1; continue; }
-         if(kind>0 && reclaimed) { kind=0; continue; }
-         if(kind>0 && bars[j].high>=line-touch && bars[j].low<=line+touch &&
-            (dir>0 ? bars[j].close<=line : bars[j].close>=line)) kind=2;
-      }
+      if(invalid) continue;
       CFLine c; c.t0=bars[a].time; c.t1=bars[b].time; c.p0=bars[a].close; c.p1=bars[b].close;
       c.atNow=bars[a].close+slope*(double)(now-bars[a].time); c.tf=tf; c.kind=kind; c.contacts=contacts; c.regions=regions;
-      c.score=contacts*100.0+MathMin((double)(bars[b].time-bars[a].time)/sec,500.0)*0.1-breaks*10.0;
+      c.score=contacts*100.0+MathMin((double)(bars[b].time-bars[a].time)/sec,500.0)*0.1-(broken>=0?10.0:0.0);
       if(!CFDuplicatesExisting(c,now)) CFAdd(c);
    }
 }
@@ -248,8 +288,10 @@ void CFRender(const double bid)
       for(int i=0;i<ArraySize(cfLines);i++)
       {
          string n=MP+"CF_LINE_"+IntegerToString(i); CFLine c=cfLines[i];
-         if(!ObjectCreate(CF_CHART,n,OBJ_TREND,0,c.t0,c.p0,c.t1,c.p1)) continue;
-         ObjectSetInteger(CF_CHART,n,OBJPROP_RAY_RIGHT,true); ObjectSetInteger(CF_CHART,n,OBJPROP_RAY_LEFT,false);
+         double slope=(c.p1-c.p0)/(double)(c.t1-c.t0); datetime from=0,to=0; double pFrom=0,pTo=0;
+         if(!CFClip(c.t0,c.p0,slope,left,right,low,high,from,to,pFrom,pTo)) continue;
+         if(!ObjectCreate(CF_CHART,n,OBJ_TREND,0,from,pFrom,to,pTo)) continue;
+         ObjectSetInteger(CF_CHART,n,OBJPROP_RAY_RIGHT,false); ObjectSetInteger(CF_CHART,n,OBJPROP_RAY_LEFT,false);
          ObjectSetInteger(CF_CHART,n,OBJPROP_COLOR,c.tf==4?CFH4Color:CFH1Color);
          ObjectSetInteger(CF_CHART,n,OBJPROP_STYLE,c.kind==0?STYLE_SOLID:(c.kind==1?STYLE_DASH:STYLE_DOT));
          ObjectSetInteger(CF_CHART,n,OBJPROP_WIDTH,1); ObjectSetInteger(CF_CHART,n,OBJPROP_SELECTABLE,false); ObjectSetInteger(CF_CHART,n,OBJPROP_HIDDEN,true);

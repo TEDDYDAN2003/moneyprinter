@@ -4,8 +4,8 @@
 //| Mechanical approximation of the MoneyPrinter / MR.R SNR lessons. |
 //+------------------------------------------------------------------+
 #property strict
-#property version "1.30"
-#property description "SNR v1.30 with local Monitoring, touched levels and key alerts. No trades."
+#property version "1.31"
+#property description "SNR v1.31 with local Monitoring, touched levels and key alerts. No trades."
 
 input group "Mechanical structure (all closes, no future bars)"
 input int    SwingLeft             = 2;     // older candles either side of swing
@@ -1209,7 +1209,7 @@ void DrawControls()
 {
    ControlButton("BTN_LOG",g_panelExpanded ? "HIDE LOG" : "SHOW LOG",PanelRight,88);
    ControlButton("BTN_LABELS",g_showLabels ? "HIDE LABELS" : "SHOW LABELS",PanelRight+94,110);
-   string status=!historyReady ? "NO DATA 1.30" : (!VisiblePlan() ? "WAIT 1.30" : (setup.direction>0 ? "BUY 1.30" : "SELL 1.30"));
+   string status=!historyReady ? "NO DATA 1.31" : (!VisiblePlan() ? "WAIT 1.31" : (setup.direction>0 ? "BUY 1.31" : "SELL 1.31"));
    ControlButton("BADGE",status,PanelRight+210,100);
    // A second compact row keeps the additional controls away from the badge.
    ControlButton("BTN_AUTO_TL",g_showAutoTL ? "HIDE TRENDLINES" : "SHOW TRENDLINES",PanelRight,145,26);
@@ -1298,7 +1298,7 @@ void Render(const MqlTick &tick)
    FlushChartLabels();
    PanelBackgroundBox();
    DrawControls();
-   TextLabel("HEAD","MONEYPRINTER SNR v1.30  |  LEVELS AND CONFIRMATION",DashboardY(),clrGold);
+   TextLabel("HEAD","MONEYPRINTER SNR v1.31  |  LEVELS AND CONFIRMATION",DashboardY(),clrGold);
    TextLabel("W","WEEKLY STORYLINE: "+StoryDirection(weekState),DashboardY()+18,clrWhite);
    TextLabel("WL","W1 support: "+(weekState.support>0?P(weekState.support):"not found")+"   W1 resistance: "+(weekState.resistance>0?P(weekState.resistance):"not found")+"  [purple dotted]",DashboardY()+36,C'205,185,255');
    TextLabel("D","DAILY STORYLINE: "+StoryDirection(dayState),DashboardY()+54,clrWhite);
@@ -1700,7 +1700,7 @@ void Evaluate()
       ApplyDailyReviewBreak(dayState,cachedH4,asiaSnapshot,TimeCurrent());
       // Snapshot diagnostics are in Experts; dates are broker-server times.
       if(midnight!=lastAsiaSnapshot || !historyReady)
-         Print("MP SNR 1.30 D1 snapshot ",TimeToString(asiaSnapshot,TIME_DATE|TIME_MINUTES),
+         Print("MP SNR 1.31 D1 snapshot ",TimeToString(asiaSnapshot,TIME_DATE|TIME_MINUTES),
                " support=",P(dayState.support)," origin=",TimeToString(dayState.supportOrigin,TIME_DATE|TIME_MINUTES),
                " kind=",dayState.supportKind," flip=",(dayState.supportFlipped>0?TimeToString(dayState.supportFlipped,TIME_DATE|TIME_MINUTES):"none"),
                " rejection-end=",TimeToString(dayState.supportReject,TIME_DATE|TIME_MINUTES),

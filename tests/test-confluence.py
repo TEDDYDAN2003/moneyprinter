@@ -28,14 +28,18 @@ if replay:
  assert 'CFReset(); ClearComputed(); DeleteOwned()' in body(r,'SNR_Invalidate')
 assert 'CFDeleteLines(); CFReset()' in body(c,'CFRender')
 assert 'OBJPROP_TIMEFRAMES,cfRectVisible?OBJ_ALL_PERIODS:OBJ_NO_PERIODS' in c
-assert 'MathMax((double)left,(double)t0)' in body(c,'CFRegionMatch')
+assert 'CFClip(' in body(c,'CFRegionMatch')
+assert 'MathMax((double)left,(double)t0)' in body(c,'CFClip')
+assert 'OBJPROP_RAY_RIGHT,false' in body(c,'CFRender') and 'OBJPROP_RAY_LEFT,false' in body(c,'CFRender')
+assert 'from,pFrom,to,pTo' in body(c,'CFRender')
 assert 'bars[i].time+sec<=now' in body(c,'CFScan')
 assert 'if(!rectangle)' in body(c,'CFRender')
 assert 'CFAnyExistingIntersects(left,right,low,high)' in body(c,'CFRender')
 assert 'CFExistingIntersects(tr,side,left,right,low,high)' in body(c,'CFDuplicatesExisting')
 assert 'CFMaxDistanceATR' not in body(c,'CFScan') and 'CFMaxDistanceATR' not in body(c,'CFRegionMatch')
 assert 'buyLevels[' not in body(c,'CFRegionMatch') and 'sellLevels[' not in body(c,'CFRegionMatch')
-assert 'if(kind==0 && broken)' in body(c,'CFScan') and 'kind=2;' in body(c,'CFScan')
+assert 'b+SwingRight>=broken' in body(c,'CFScan') and 'if(invalid) continue' in body(c,'CFScan')
+assert 'contacts<MathMax(2,TrendMinContacts)' in body(c,'CFScan') and 'kind=2;' in body(c,'CFScan')
 assert 'TrendOriginLookback' in body(c,'CFScan') and 'TrendOriginMoveATR' in body(c,'CFScan')
 assert 'STYLE_SOLID:(c.kind==1?STYLE_DASH:STYLE_DOT)' in c
 assert 'c.tf==4?CFH4Color:CFH1Color' in c
@@ -56,7 +60,7 @@ with tempfile.TemporaryDirectory() as d:
 
 # Exercise the real rectangle/key-line matching and deduplication logic.
 matching='\n'.join((ret+' '+body(c,name)) for ret,name in [
- ('bool','CFIntersects'),('int','CFRegionMatch'),('bool','CFExistingVisible'),
+ ('bool','CFIntersects'),('bool','CFClip'),('int','CFRegionMatch'),('bool','CFExistingVisible'),
  ('bool','CFExistingIntersects'),('bool','CFAnyExistingIntersects'),('bool','CFDuplicatesExisting')])
 matching=matching.replace('datetime &left,datetime &right,double &low,double &high','datetime &left,datetime &right,double &low,double &high')
 match_harness=r"""
@@ -65,7 +69,7 @@ match_harness=r"""
 #include <cassert>
 #include <iostream>
 using datetime=long long;
-double MathMax(double a,double b){return std::max(a,b);} double MathMin(double a,double b){return std::min(a,b);} double MathAbs(double a){return std::abs(a);}
+double MathMax(double a,double b){return std::max(a,b);} double MathMin(double a,double b){return std::min(a,b);} double MathAbs(double a){return std::abs(a);} double MathCeil(double x){return std::ceil(x);} double MathFloor(double x){return std::floor(x);}
 struct TrendCandidate{ bool valid=false; datetime t0=0,t1=0; double p0=0,p1=0; };
 struct CFLine{ datetime t0,t1; double p0,p1,atNow,score; int tf,kind,contacts,regions; };
 TrendCandidate buyTrends[3],sellTrends[3]; double tickSize=0.01; bool rectangle=true,showSide=true;
@@ -73,9 +77,17 @@ bool CFRect(datetime &l,datetime &r,double &lo,double &hi){l=20;r=30;lo=110;hi=1
 bool SideVisible(int){return showSide;} bool TrendNearNow(const TrendCandidate &x){return x.valid;}
 """+matching+r"""
 int main(){
+ datetime from,to; double pf,pt;
+ assert(CFClip(0,90,1,10,40,110,120,from,to,pf,pt) && from==20 && to==30 && pf==110 && pt==120);
+ assert(CFClip(0,140,-1,10,40,110,120,from,to,pf,pt) && from==20 && to==30 && pf==120 && pt==110);
+ assert(CFClip(0,115,0,10,40,110,120,from,to,pf,pt) && from==10 && to==40);
+ assert(!CFClip(0,109,0,10,40,110,120,from,to,pf,pt));
+ assert(!CFClip(0,90,1,10,20,110,120,from,to,pf,pt)); // single point only
+ assert(CFClip(25,115,0,10,40,110,120,from,to,pf,pt) && from==25 && to==40); // no ray before anchor
+ assert(CFClip(0,90,0.7,10,80,110,120,from,to,pf,pt) && from==29 && to==42 && pf>=110 && pt<=120);
  assert(CFRegionMatch(10,100,1,100,999)==1); // any price distance, bounded intersection
  assert(CFRegionMatch(10,100,1,100,0)==1); // independent of Bid
- assert(CFRegionMatch(10,100,0.5,100,0)==1); // touches corner
+ assert(CFRegionMatch(10,100,0.5,100,0)==0); // only touches corner, no visible segment
  assert(CFRegionMatch(10,100,0.4,100,0)==0); // misses price
  assert(CFRegionMatch(40,100,1,100,0)==0); // time outside ray start
  assert(!CFAnyExistingIntersects(20,30,110,120));
@@ -134,8 +146,21 @@ int main(){
  // Wick reaches the line from below while close remains below: retest.
  a[7]={70,12,14.1,11.9}; a.push_back({80,11,11.1,10.9}); lines.clear();
  CFScan(a,10,1,1,80,12); assert(!lines.empty() && lines[0].kind==2);
- // Closing back over the line resets the break state; prior logic retains the line.
- a[7]={70,20,20.1,19.9}; lines.clear(); CFScan(a,10,1,1,80,12); bool found=false; for(const auto &x:lines) if(x.t0==10 && x.t1==30){found=true; assert(x.kind==0);} assert(found);
+ // A closing reclaim invalidates the old break candidate instead of resetting it.
+ a[7]={70,20,20.1,19.9}; lines.clear(); CFScan(a,10,1,1,80,12); for(const auto &x:lines) assert(!(x.t0==10 && x.t1==30));
+ // A close through between anchors prevents a later anchor from rescuing it.
+ auto interrupted=a; interrupted[2]={20,9,9.1,8.9}; interrupted[7]={70,9,9.1,8.9};
+ lines.clear(); CFScan(interrupted,10,1,1,80,12); for(const auto &x:lines) assert(!(x.t0==10 && x.t1==30));
+ // A third required contact cannot come from after the break.
+ TrendMinContacts=3; a[7]={70,12,14.1,11.9}; lines.clear(); CFScan(a,10,1,1,80,12); for(const auto &x:lines) assert(!(x.t0==10 && x.t1==30));
+ // Mirror support data to check the same states for resistance.
+ TrendMinContacts=2; auto resistance=a;
+ for(auto &x:resistance){double h=x.high,l=x.low; x.close=-x.close; x.high=-l; x.low=-h;}
+ lines.clear(); CFScan(resistance,10,-1,4,80,-12); bool r=false;
+ for(const auto &x:lines) { if(x.t0==10 && x.t1==30){r=true; assert(x.kind==2);} }
+ assert(r);
+ resistance[7]={70,-20,-19.9,-20.1}; lines.clear(); CFScan(resistance,10,-1,4,80,-12);
+ for(const auto &x:lines) assert(!(x.t0==10 && x.t1==30));
  std::cout << "PASS: translated intact, break, retest, reclaim and unfinished-bar behavior\n";
 }
 """
