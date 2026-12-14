@@ -5,6 +5,7 @@ import { BellRing, BellOff, CheckCircle2, Upload, Volume2, VolumeX } from "lucid
 import type { MonitorResponse, SignalShift } from "@/lib/monitoring/types";
 import { collectKeyEvents, type PendingKeyAlarm } from "@/lib/monitoring/keyAlarms";
 import { loadSound, saveSound } from "@/lib/monitoring/alarmStorage";
+import { isSoundAutoArmEnabled, setSoundAutoArmEnabled, tryPrimeAudio } from "@/lib/monitoring/soundAutoArm";
 
 const PENDING = "mp-local-key-alarm-pending-v1";
 const ACKED = "mp-local-key-alarm-acked-v1";
@@ -55,10 +56,31 @@ export function KeyTouchAlarm({ data, bridgeError, shifts }: { data: MonitorResp
   },[]);
   useEffect(() => {
     if(!sound) return;
+    let active=true;
     const url=URL.createObjectURL(sound), element=new Audio(url);
     element.loop=true; element.preload="auto"; element.volume=0.85; audio.current=element;
     audioReadyRef.current=false; setAudioReady(false);
-    return () => { element.pause(); element.removeAttribute("src"); element.load(); URL.revokeObjectURL(url); if(audio.current===element) audio.current=null; };
+    const armIfAllowed=async () => {
+      if(!active || audioReadyRef.current || audio.current!==element) return;
+      const ok=await tryPrimeAudio(element, () => pendingRef.current.length>0);
+      if(active && ok && audio.current===element) { audioReadyRef.current=true; setAudioReady(true); setProblem(""); }
+    };
+    const onGesture=() => { void armIfAllowed(); };
+    if(isSoundAutoArmEnabled()) {
+      void armIfAllowed().then(() => {
+        if(active && !audioReadyRef.current) {
+          document.addEventListener("pointerdown", onGesture, { once: true, capture: true });
+          document.addEventListener("keydown", onGesture, { once: true, capture: true });
+        }
+      });
+    }
+    return () => {
+      active=false;
+      document.removeEventListener("pointerdown", onGesture, true);
+      document.removeEventListener("keydown", onGesture, true);
+      element.pause(); element.removeAttribute("src"); element.load(); URL.revokeObjectURL(url);
+      if(audio.current===element) audio.current=null;
+    };
   },[sound]);
   useEffect(() => {
     if(!loaded || !data?.enabled || bridgeError) return;
@@ -118,12 +140,11 @@ export function KeyTouchAlarm({ data, bridgeError, shifts }: { data: MonitorResp
   }
   function enableSound() {
     const el=audio.current; if(!el) { setProblem("Import the chosen Mixkit sound first."); return; }
-    setProblem(""); el.volume=pendingRef.current.length?0.85:0.01;
-    // Called directly from the click; primes playback under browser autoplay rules.
-    el.play().then(() => {
-      audioReadyRef.current=true; setAudioReady(true); el.volume=0.85;
-      if(!pendingRef.current.length) { el.pause(); el.currentTime=0; }
-    }).catch(() => { audioReadyRef.current=false; setAudioReady(false); setProblem("Browser blocked playback. Check this site's sound permission and try again."); });
+    setProblem("");
+    void tryPrimeAudio(el, () => pendingRef.current.length>0).then((ok) => {
+      if(ok) { setSoundAutoArmEnabled(true); audioReadyRef.current=true; setAudioReady(true); }
+      else { audioReadyRef.current=false; setAudioReady(false); setProblem("Browser blocked playback. Check this site's sound permission and try again."); }
+    });
   }
   function stopAlarms() {
     const el=audio.current; if(el) { el.pause(); el.currentTime=0; }
