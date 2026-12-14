@@ -32,6 +32,8 @@ const s=(n,p=101)=>({price:p,label:`SELL ${n} H4 OCL`,origin:124});
  const v=(daily)=>({daily,tickSize:.1,atr:10,levels:{BUY:[],SELL:[]}});
  assert.equal(describe(v('UNKNOWN'),v('BULLISH')).length,0);
  assert.equal(describe(v('BULLISH'),v('BULLISH / REVIEW')).length,0);
+ assert.equal(describe(v('BULLISH / REVIEW'),v('BEARISH / H4 REVIEW BREAK'))[0].kind,'DAILY');
+ assert.equal(describe(v('BULLISH / REVIEW'),v('BULLISH / H4 REVIEW BREAK')).length,0);
  const failedDir=fs.mkdtempSync(path.join(os.tmpdir(),'mp-shift-error-'));
  try {
   const broken=createShiftService({stateDir:failedDir,now:()=>time,send:async()=>({ok:false,status:403})});

@@ -4,6 +4,8 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const STALE_MS = 15000;
+// Retain a baseline briefly only for a recognized H4-series synchronization.
+const SYNC_GRACE_MS = 5000;
 const sleepBetweenAttempts = 1500;
 const MAX_ATTEMPTS = 5;
 const email = value => typeof value === 'string' && /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(value.trim());
@@ -62,9 +64,9 @@ function createShiftService(options={}) {
     return {ok:response.ok,status:response.status};
   });
   let state={version:1,events:[]},storageError='',timer=null,busy=false,sending=false,lastSend=0;
-  const baselines=new Map(), fileKeys=new Map();
+  const baselines=new Map(), fileKeys=new Map(), syncPending=new Map();
   const identity=s => s && s.account && typeof s.account.server==='string' && typeof s.account.id==='string' && typeof s.symbol==='string' && typeof s.chartId==='string' ? JSON.stringify([s.account.server,s.account.id,s.symbol,s.chartId]) : null;
-  function forgetFile(name) { const key=fileKeys.get(name); if(key) baselines.delete(key); fileKeys.delete(name); }
+  function forgetFile(name) { const key=fileKeys.get(name); if(key) baselines.delete(key); fileKeys.delete(name); syncPending.delete(name); }
   try {
     fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
     if(fs.existsSync(stateFile)) { const x=JSON.parse(fs.readFileSync(stateFile,'utf8')); if(x.version===1 && Array.isArray(x.events)) state=x; else throw new Error('Invalid state file'); }
@@ -107,8 +109,17 @@ function createShiftService(options={}) {
           const file=path.join(folder,name), stat=await fs.promises.lstat(file),age=now-stat.mtimeMs;
           if(!stat.isFile() || stat.isSymbolicLink() || stat.size>131072 || age>STALE_MS || age< -5000) { forgetFile(name); continue; }
           const snapshot=JSON.parse(await fs.promises.readFile(file,'utf8')), key=identity(snapshot);
-          if(!key || !validSnapshot(snapshot) || !snapshot.ready) { forgetFile(name); continue; }
+          if(!key || !validSnapshot(snapshot)) { forgetFile(name); continue; }
+          if(!snapshot.ready) {
+            const previous=baselines.get(key);
+            const transient=snapshot.diagnostic==='Waiting for synchronized timeframe bars' && fileKeys.get(name)===key && previous && now>=previous.observedAt && now-previous.observedAt<=SYNC_GRACE_MS;
+            if(!transient) forgetFile(name);
+            else syncPending.set(name,previous.observedAt+SYNC_GRACE_MS);
+            continue;
+          }
           if(fileKeys.has(name) && fileKeys.get(name)!==key) forgetFile(name);
+          if(syncPending.has(name) && now>syncPending.get(name)) forgetFile(name);
+          syncPending.delete(name);
           fileKeys.set(name,key); ingest(snapshot,now);
         } catch { forgetFile(name); /* no inferred shift across missing/corrupt samples */ }
       }

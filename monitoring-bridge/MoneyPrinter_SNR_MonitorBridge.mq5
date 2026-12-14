@@ -4,8 +4,8 @@
 //| Mechanical approximation of the MoneyPrinter / MR.R SNR lessons. |
 //+------------------------------------------------------------------+
 #property strict
-#property version "1.27"
-#property description "SNR v1.27 with local Monitoring, touched levels and key alerts. No trades."
+#property version "1.28"
+#property description "SNR v1.28 with local Monitoring, touched levels and key alerts. No trades."
 
 input group "Mechanical structure (all closes, no future bars)"
 input int    SwingLeft             = 2;     // older candles either side of swing
@@ -104,7 +104,7 @@ input int    MonitoringPublishMs = 1000;   // price heartbeat; state changes wri
 #define RAY "RT_RAY_"
 
 struct Zone { bool valid; int direction; double price; datetime formed; int index; };
-struct Story { int direction; datetime confirmed; double support; double resistance; bool enough; int changes; bool review; double basis; datetime rejectionStart; datetime breakClose; string breakType; datetime basisFormed; datetime basisFlipped; datetime supportReject; datetime supportFlipped; datetime resistanceReject; datetime resistanceFlipped; bool supportBasis; bool resistanceBasis; datetime supportOrigin; datetime resistanceOrigin; string supportKind; string resistanceKind; string basisKind; };
+struct Story { int direction; datetime confirmed; double support; double resistance; bool enough; int changes; bool review; bool reviewData; bool intradayReviewBreak; double basis; datetime rejectionStart; datetime breakClose; string breakType; datetime basisFormed; datetime basisFlipped; datetime supportReject; datetime supportFlipped; datetime resistanceReject; datetime resistanceFlipped; bool supportBasis; bool resistanceBasis; datetime supportOrigin; datetime resistanceOrigin; string supportKind; string resistanceKind; string basisKind; };
 struct FlipLevel { double price; int direction; bool flipped; datetime formed; datetime flippedAt; datetime lastReject; datetime origin; string kind; };
 struct Setup { bool valid; int direction; datetime signalClose; datetime expires; double entry; double stop; double target; double rr; datetime entryOrigin; datetime stopOrigin; datetime targetOrigin; string stopSource; string category; string reason; bool ray; };
 // Candidate caches contain only levels established by the last parent snapshot.
@@ -147,7 +147,7 @@ bool VisiblePlan()
    return historyReady && setup.valid && SideVisible(setup.direction);
 }
 string Direction(const int d) { return d>0 ? "BULLISH" : (d<0 ? "BEARISH" : "UNKNOWN"); }
-string StoryDirection(const Story &s) { return Direction(s.direction)+(s.review?" / REVIEW":""); }
+string StoryDirection(const Story &s) { return Direction(s.direction)+(s.review?(s.reviewData?" / REVIEW DATA":" / REVIEW"):(s.intradayReviewBreak?" / H4 REVIEW BREAK":"")); }
 string P(const double n) { return DoubleToString(n,_Digits); }
 double RoundPrice(const double p) { return NormalizeDouble(MathRound(p/tickSize)*tickSize,_Digits); }
 double PipSize() { return PipSizeOverride>0 ? PipSizeOverride : ((_Digits==3 || _Digits==5) ? 10.0*_Point : _Point); }
@@ -206,6 +206,30 @@ bool StorySwingBreak(const MqlRates &lower[],const datetime begin,const datetime
    }
    return false;
 }
+// Latest completed close-cross of a confirmed swing. Require contiguous H4
+// bars from the pivot's left context through the break's next bar; a gap in
+// the structural evidence is not silently treated as a valid intraday break.
+bool StoryLatestSwingBreak(const MqlRates &lower[],const datetime begin,const datetime end,const int sec,const int dir,datetime &breakClose)
+{
+   breakClose=0; int total=ArraySize(lower);
+   for(int i=1;i<total-1;i++)
+   {
+      if(lower[i].time<begin || lower[i].time+sec>end) continue;
+      int pivot=-1;
+      for(int k=i-SwingRight-1;k>=SwingLeft;k--)
+         if(IsStructurePivot(lower,k,i-1,dir)) { pivot=k; break; }
+      if(pivot<0) continue;
+      bool continuous=true;
+      for(int j=pivot-SwingLeft+1;j<=i+1;j++)
+         if(lower[j].time!=lower[j-1].time+sec) { continuous=false; break; }
+      if(!continuous) continue;
+      double level=dir>0?lower[pivot].high:lower[pivot].low;
+      if((dir>0 && lower[i-1].close<=level && lower[i].close>level) ||
+         (dir<0 && lower[i-1].close>=level && lower[i].close<level))
+         breakClose=lower[i].time+sec;
+   }
+   return breakClose>0;
+}
 // Require a complete aligned 24h run of closed H4 bars for daily evidence.
 // Session gaps fail conservatively; they are not invented or silently filled.
 bool CompleteDailyH4(const MqlRates &h4[],const datetime begin,const datetime end)
@@ -216,6 +240,32 @@ bool CompleteDailyH4(const MqlRates &h4[],const datetime begin,const datetime en
       while(index<total && h4[index].time<t) index++;
       if(index>=total-1 || h4[index].time!=t) return false;
    }
+   return true;
+}
+// Resolve only an existing non-data daily REVIEW. The latest completed swing
+// break in this broker-day interval determines the current bias. Applying
+// this chronologically gives the same answer on rebuild, restart and rewind.
+// No unfinished H4 bar, OCL, incomplete/gapped interval or future bar counts.
+bool ApplyDailyReviewBreak(Story &st,const MqlRates &h4[],const datetime begin,const datetime through)
+{
+   if(!st.review || st.reviewData) return false;
+   int total=ArraySize(h4), sec=PeriodSeconds(PERIOD_H4);
+   if(total<2 || sec<=0 || through<begin+sec || h4[0].time>begin) return false;
+   datetime cap=(datetime)MathMin((double)through,(double)h4[total-1].time);
+   cap=(datetime)(begin+((long)(cap-begin)/sec)*sec);
+   if(cap<begin+sec || !CompleteDailyH4(h4,begin,cap)) return false;
+   datetime up=0,down=0;
+   bool bull=StoryLatestSwingBreak(h4,begin,cap,sec,1,up);
+   bool bear=StoryLatestSwingBreak(h4,begin,cap,sec,-1,down);
+   if(!bull && !bear) return false;
+   if(bull && bear && up==down) return false; // incompatible simultaneous evidence
+   bool chooseBull=bull && (!bear || up>down);
+   st.direction=chooseBull?1:-1; st.confirmed=chooseBull?up:down;
+   st.review=false; st.reviewData=false; st.intradayReviewBreak=true; st.changes++;
+   // This is NOT a completed D1 rejection. Do not attach an old opposite
+   // parent level as the basis, or claim the daily candle has closed.
+   st.basis=0; st.basisKind=""; st.basisFormed=0; st.basisFlipped=0;
+   st.rejectionStart=0; st.breakClose=st.confirmed; st.breakType="SWING";
    return true;
 }
 // D1 supersession approximation: locate the latest formed, already rejected,
@@ -295,7 +345,7 @@ void SelectStoryLevels(Story &st,const FlipLevel &levels[],const bool daily,cons
 Story BuildFlipStory(const MqlRates &parent[],const MqlRates &lower[],const int parentSec,const int lowerSec,const bool daily,const datetime cutoff,const double reference)
 {
    Story st; st.direction=0; st.confirmed=0; st.support=0; st.resistance=0; st.enough=false; st.changes=0;
-   st.review=false; st.basis=0; st.rejectionStart=0; st.breakClose=0; st.breakType=""; st.basisFormed=0; st.basisFlipped=0;
+   st.review=false; st.reviewData=false; st.intradayReviewBreak=false; st.basis=0; st.rejectionStart=0; st.breakClose=0; st.breakType=""; st.basisFormed=0; st.basisFlipped=0;
    st.supportReject=0; st.supportFlipped=0; st.resistanceReject=0; st.resistanceFlipped=0; st.supportBasis=false; st.resistanceBasis=false; st.supportOrigin=0; st.resistanceOrigin=0; st.supportKind=""; st.resistanceKind=""; st.basisKind="";
    FlipLevel levels[];
    if(daily) ArrayResize(dailyStoryLevels,0); else ArrayResize(weeklyStoryLevels,0);
@@ -307,6 +357,9 @@ Story BuildFlipStory(const MqlRates &parent[],const MqlRates &lower[],const int 
       // Reject uncertain parent-boundary data rather than extending a gap into
       // another day. A missing future bar is not used as a completed candle.
       if(parent[i+1].time<end) continue;
+      // Reconstruct earlier intraday review resolutions before the parent
+      // candle closes; a later valid D1 confirmation may supersede them.
+      if(daily) ApplyDailyReviewBreak(st,lower,begin,end);
       int bs=-1,br=-1; double ds=DBL_MAX,dr=DBL_MAX;
       // Only evidence available BEFORE this candle may define supersession.
       int supportAnchor=-1,resistanceAnchor=-1;
@@ -339,8 +392,9 @@ Story BuildFlipStory(const MqlRates &parent[],const MqlRates &lower[],const int 
       if(st.direction>0 && st.basis>0 && parent[i].close<st.basis) st.review=true;
       if(st.direction<0 && st.basis>0 && parent[i].close>st.basis) st.review=true;
       bool lowerCovered=begin>=lower[0].time && end<=lower[ln-1].time;
-      if(lowerCovered && daily && !CompleteDailyH4(lower,begin,end))
-      { if(st.direction!=0) st.review=true; lowerCovered=false; }
+      if(daily && ((lowerCovered && !CompleteDailyH4(lower,begin,end)) ||
+                   (!lowerCovered && begin>=lower[0].time)))
+      { if(st.direction!=0) { st.review=true; st.reviewData=true; } lowerCovered=false; }
       if(lowerCovered)
       {
          st.enough=true;
@@ -352,7 +406,7 @@ Story BuildFlipStory(const MqlRates &parent[],const MqlRates &lower[],const int 
          if(bull && bear) st.review=true;
          else if(bull || bear)
          {
-            int j=bull?bs:br; st.direction=bull?1:-1; st.confirmed=end; st.changes++; st.review=false;
+            int j=bull?bs:br; st.direction=bull?1:-1; st.confirmed=end; st.changes++; st.review=false; st.reviewData=false; st.intradayReviewBreak=false;
             st.basis=levels[j].price; st.basisFormed=levels[j].formed; st.basisFlipped=levels[j].flippedAt; st.basisKind=levels[j].kind; st.rejectionStart=begin;
             st.breakClose=bull?sb:rb; st.breakType="SWING";
          }
@@ -1151,7 +1205,7 @@ void DrawControls()
 {
    ControlButton("BTN_LOG",g_panelExpanded ? "HIDE LOG" : "SHOW LOG",PanelRight,88);
    ControlButton("BTN_LABELS",g_showLabels ? "HIDE LABELS" : "SHOW LABELS",PanelRight+94,110);
-   string status=!historyReady ? "NO DATA 1.27" : (!VisiblePlan() ? "WAIT 1.27" : (setup.direction>0 ? "BUY 1.27" : "SELL 1.27"));
+   string status=!historyReady ? "NO DATA 1.28" : (!VisiblePlan() ? "WAIT 1.28" : (setup.direction>0 ? "BUY 1.28" : "SELL 1.28"));
    ControlButton("BADGE",status,PanelRight+210,100);
    // A second compact row keeps the additional controls away from the badge.
    ControlButton("BTN_AUTO_TL",g_showAutoTL ? "HIDE TRENDLINES" : "SHOW TRENDLINES",PanelRight,145,26);
@@ -1237,7 +1291,7 @@ void Render(const MqlTick &tick)
    FlushChartLabels();
    PanelBackgroundBox();
    DrawControls();
-   TextLabel("HEAD","MONEYPRINTER SNR v1.27  |  LEVELS AND CONFIRMATION",DashboardY(),clrGold);
+   TextLabel("HEAD","MONEYPRINTER SNR v1.28  |  LEVELS AND CONFIRMATION",DashboardY(),clrGold);
    TextLabel("W","WEEKLY STORYLINE: "+StoryDirection(weekState),DashboardY()+18,clrWhite);
    TextLabel("WL","W1 support: "+(weekState.support>0?P(weekState.support):"not found")+"   W1 resistance: "+(weekState.resistance>0?P(weekState.resistance):"not found")+"  [purple dotted]",DashboardY()+36,C'205,185,255');
    TextLabel("D","DAILY STORYLINE: "+StoryDirection(dayState),DashboardY()+54,clrWhite);
@@ -1263,7 +1317,7 @@ void Render(const MqlTick &tick)
    rayText=!ReadUserRays ? "off" : (showPlan ? (setup.ray?"unbroken near plan; review":"none near plan") : "manual review");
    TextLabel("RAYS","User rays: "+IntegerToString(CountUserRays())+" | "+rayText+" | spread "+P(tick.ask-tick.bid),DashboardY()+252,clrSilver);
    TextLabel("WCLOSE","W1 last confirmation: "+(weekState.confirmed>0?TimeToString(weekState.confirmed,TIME_DATE|TIME_MINUTES):"unknown"),DashboardY()+270,clrSilver);
-   TextLabel("DCLOSE","D1 last confirmation: "+(dayState.confirmed>0?TimeToString(dayState.confirmed,TIME_DATE|TIME_MINUTES):"unknown"),DashboardY()+288,clrSilver);
+   TextLabel("DCLOSE","D1 last update: "+(dayState.confirmed>0?TimeToString(dayState.confirmed,TIME_DATE|TIME_MINUTES):"unknown"),DashboardY()+288,clrSilver);
    bool oldW=weekState.confirmed>0 && now-weekState.confirmed>(long)WarnWeeklyAgeDays*86400;
    bool oldD=dayState.confirmed>0 && now-dayState.confirmed>(long)WarnDailyAgeDays*86400;
    string age="Review feed and levels; this EA does not trade.";
@@ -1285,10 +1339,10 @@ void Render(const MqlTick &tick)
    SessionWindow(sessionStart,sessionEnd,sessionText);
    TextLabel("AUTOTL","TL session: "+sessionText,DashboardY()+468,clrSilver);
    TextLabel("SNAPSHOT","Broker midnight: "+TimeToString(asiaSnapshot,TIME_DATE|TIME_MINUTES)+" | H1 reference "+P(asiaReferencePrice)+" at "+TimeToString(asiaReferenceTime,TIME_DATE|TIME_MINUTES),DashboardY()+486,clrSilver);
-   string evidence=dayState.confirmed>0 ? "D1 "+(dayState.direction>0?"support":"resistance")+" "+P(dayState.basis)+" ("+dayState.basisKind+")"+" | rejection "+TimeToString(dayState.rejectionStart,TIME_DATE|TIME_MINUTES)+" | H4 "+dayState.breakType+" close "+TimeToString(dayState.breakClose,TIME_DATE|TIME_MINUTES) : "D1 evidence: no complete matching event in history";
+   string evidence=dayState.intradayReviewBreak ? "INTRADAY REVIEW resolved | H4 SWING close "+TimeToString(dayState.breakClose,TIME_DATE|TIME_MINUTES)+" | D1 candle not required" : dayState.confirmed>0 ? "D1 "+(dayState.direction>0?"support":"resistance")+" "+P(dayState.basis)+" ("+dayState.basisKind+")"+" | rejection "+TimeToString(dayState.rejectionStart,TIME_DATE|TIME_MINUTES)+" | H4 "+dayState.breakType+" close "+TimeToString(dayState.breakClose,TIME_DATE|TIME_MINUTES) : "D1 evidence: no complete matching event in history";
    TextLabel("D_EVIDENCE",evidence,DashboardY()+504,clrSilver);
-   TextLabel("D_ORIGIN",dayState.confirmed>0 ? "D1 basis known "+TimeToString(dayState.basisFormed,TIME_DATE|TIME_MINUTES)+" | flip "+(dayState.basisFlipped>0?TimeToString(dayState.basisFlipped,TIME_DATE|TIME_MINUTES):"none")+" | close "+TimeToString(dayState.confirmed,TIME_DATE|TIME_MINUTES) : "",DashboardY()+522,clrSilver);
-   TextLabel("D_NOTICE",dayState.review?"D1 REVIEW: bias carried; new plan suppressed":"Levels follow Bid; story uses completed snapshot, not live flips.",DashboardY()+540,dayState.review?clrOrange:clrSilver);
+   TextLabel("D_ORIGIN",dayState.intradayReviewBreak ? "Intraday H4 review-break basis; no completed D1 rejection asserted." : dayState.confirmed>0 ? "D1 basis known "+TimeToString(dayState.basisFormed,TIME_DATE|TIME_MINUTES)+" | flip "+(dayState.basisFlipped>0?TimeToString(dayState.basisFlipped,TIME_DATE|TIME_MINUTES):"none")+" | close "+TimeToString(dayState.confirmed,TIME_DATE|TIME_MINUTES) : "",DashboardY()+522,clrSilver);
+   TextLabel("D_NOTICE",dayState.review?(dayState.reviewData?"D1 REVIEW DATA: missing H4 history; no plan":"D1 REVIEW: bias carried; waiting for H4 swing break"):(dayState.intradayReviewBreak?"D1 bias updated from H4 review break; not a completed D1 rejection":"Levels follow Bid; D1 story uses completed snapshot."),DashboardY()+540,dayState.review?clrOrange:clrSilver);
    string supTrace=ManualDailySupport>0 ? (dayState.support>0 ? "MANUAL support "+P(dayState.support)+" | not validated; does not change daily bias" : "MANUAL support not displayed: above Bid") : (dayState.support>0 ? "D1 support "+P(dayState.support)+" ("+dayState.supportKind+") | flip "+(dayState.supportFlipped>0?TimeToString(dayState.supportFlipped,TIME_DATE|TIME_MINUTES):"none")+" | rejected "+TimeToString(dayState.supportReject,TIME_DATE|TIME_MINUTES)+(dayState.supportBasis?" | bias basis":"") : "D1 support: no eligible level at or below Bid");
    string resTrace=dayState.resistance>0 ? "D1 resistance "+P(dayState.resistance)+" ("+dayState.resistanceKind+") | flip "+(dayState.resistanceFlipped>0?TimeToString(dayState.resistanceFlipped,TIME_DATE|TIME_MINUTES):"none")+" | rejected "+TimeToString(dayState.resistanceReject,TIME_DATE|TIME_MINUTES)+(dayState.resistanceBasis?" | bias basis":"") : "D1 resistance: no eligible level at or above Bid";
    TextLabel("D_SUP_TRACE",supTrace,DashboardY()+558,clrSilver);
@@ -1307,9 +1361,9 @@ void ClearComputed()
 {
    ArrayResize(dailyStoryLevels,0); ArrayResize(weeklyStoryLevels,0);
    ClearLiveLevelWatches();
-   weekState.direction=0; weekState.support=0; weekState.resistance=0; weekState.confirmed=0; weekState.enough=false; weekState.review=false; weekState.supportOrigin=0; weekState.resistanceOrigin=0;
+   weekState.direction=0; weekState.support=0; weekState.resistance=0; weekState.confirmed=0; weekState.enough=false; weekState.review=false; weekState.reviewData=false; weekState.intradayReviewBreak=false; weekState.supportOrigin=0; weekState.resistanceOrigin=0;
    asiaReferencePrice=0; asiaReferenceTime=0;
-   dayState.direction=0; dayState.support=0; dayState.resistance=0; dayState.confirmed=0; dayState.enough=false; dayState.review=false; dayState.supportOrigin=0; dayState.resistanceOrigin=0;
+   dayState.direction=0; dayState.support=0; dayState.resistance=0; dayState.confirmed=0; dayState.enough=false; dayState.review=false; dayState.reviewData=false; dayState.intradayReviewBreak=false; dayState.supportOrigin=0; dayState.resistanceOrigin=0;
    nearSupport.valid=false; nearResistance.valid=false; halfWidth=0;
    ResetSetup();
 }
@@ -1636,9 +1690,10 @@ void Evaluate()
       { diagnostic="Missing H1 reference before broker midnight"; historyReady=false; ClearComputed(); Render(tick); return; }
       weekState=BuildFlipStory(w,cachedD1,PeriodSeconds(PERIOD_W1),PeriodSeconds(PERIOD_D1),false,asiaSnapshot,asiaReferencePrice);
       dayState=BuildFlipStory(cachedD1,cachedH4,PeriodSeconds(PERIOD_D1),PeriodSeconds(PERIOD_H4),true,asiaSnapshot,asiaReferencePrice);
+      ApplyDailyReviewBreak(dayState,cachedH4,asiaSnapshot,TimeCurrent());
       // Snapshot diagnostics are in Experts; dates are broker-server times.
       if(midnight!=lastAsiaSnapshot || !historyReady)
-         Print("MP SNR 1.27 D1 snapshot ",TimeToString(asiaSnapshot,TIME_DATE|TIME_MINUTES),
+         Print("MP SNR 1.28 D1 snapshot ",TimeToString(asiaSnapshot,TIME_DATE|TIME_MINUTES),
                " support=",P(dayState.support)," origin=",TimeToString(dayState.supportOrigin,TIME_DATE|TIME_MINUTES),
                " kind=",dayState.supportKind," flip=",(dayState.supportFlipped>0?TimeToString(dayState.supportFlipped,TIME_DATE|TIME_MINUTES):"none"),
                " rejection-end=",TimeToString(dayState.supportReject,TIME_DATE|TIME_MINUTES),
@@ -1706,9 +1761,15 @@ void OnTick()
    if(SymbolInfoTick(_Symbol,t))
    {
       MonitorTickArrived();
+      // At the first tick of a new H4, recalculate without waiting for the
+      // timer; if series are not ready, the existing timer retries safely.
+      string oldStory=StoryDirection(dayState);
+      datetime opened=iTime(_Symbol,PERIOD_H4,0);
+      if(historyReady && opened>0 && opened!=lastH4) Evaluate();
+      bool storyChanged=oldStory!=StoryDirection(dayState);
       TouchedTick(t);
       if(historyReady) { ProcessAlerts(t); if(StoryTickCurrent(t) && RefreshStoryPriceLevels(t.bid)) Render(t); }
-      bool changed=MonitorAdvance(t); MonitorPublish(t,changed);
+      bool changed=MonitorAdvance(t); MonitorPublish(t,changed||storyChanged);
    }
 }
 void OnChartEvent(const int id,const long &lparam,const double &dparam,const string &sparam)

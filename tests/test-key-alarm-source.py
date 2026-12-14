@@ -31,10 +31,10 @@ def end_brace(s,start):
 functions={m.group(1):source[m.start():end_brace(source,m.end())] for m in pattern.finditer(source)}
 digest=lambda s:hashlib.sha256(s.encode()).hexdigest()
 # Two intentionally updated functions and the removed OCL helper are covered by the swing-only tests.
-changed={'BuildFlipStory','StoryH4OCLBreak','ClearComputed','Evaluate'}
+changed={'BuildFlipStory','StoryH4OCLBreak','ClearComputed','Evaluate','StoryDirection'}
 for name,expected in reference['functions'].items():
     if name in changed: continue
-    normalized_body=functions.get(name,'').replace('1.27','1.23').replace('1.26','1.23')
+    normalized_body=functions.get(name,'').replace('1.28','1.23').replace('1.27','1.23').replace('1.26','1.23')
     assert name in functions and digest(normalized_body)==expected, f'Legacy body changed: {name}'
 inputs='\n'.join(line for line in source.splitlines() if line.startswith('input ') and 'TouchedLevelColor' not in line)
 inputs=inputs.replace('// deprecated; retained for saved-input compatibility; not used for storyline breaks','// completed H4 bars for prior OCL-break evidence')
