@@ -1,9 +1,9 @@
 // Automatic highlighted BUY/SELL signal-zone rectangles with manual adjustment
 // persistence, nearest-zone replacement, polarity-flip fallback, and entry/exit alerts.
 input group "Automatic signal-zone rectangles"
-input bool  ShowAutoZoneRectangles = true;        // highlight nearby BUY/SELL signal groups
-input color AutoZoneBuyColor       = C'22,72,54'; // soft BUY zone fill
-input color AutoZoneSellColor      = C'86,32,38'; // soft SELL zone fill
+input bool  ShowAutoZoneRectangles = true;     // highlight nearby BUY/SELL signal groups
+input color AutoZoneBuyTint        = clrNONE;  // clrNONE = soft auto tint for chart background
+input color AutoZoneSellTint       = clrNONE;  // clrNONE = soft auto tint for chart background
 
 #define AZ_MAX 6
 
@@ -263,6 +263,17 @@ void AutoZoneSync()
       if(azZones[i].active && !zoneMatched[i] && !azZones[i].userAdjusted) AutoZoneDeactivate(i);
 }
 
+color AutoZoneResolveColor(const int side)
+{
+   color custom=(side>0?AutoZoneBuyTint:AutoZoneSellTint);
+   if(custom!=clrNONE) return custom;
+   long bg=ChartGetInteger(0,CHART_COLOR_BACKGROUND);
+   int r=(int)(bg&0xFF), g=(int)((bg>>8)&0xFF), b=(int)((bg>>16)&0xFF);
+   bool light=(r+g+b)>384;
+   if(side>0) return light ? C'225,245,233' : C'18,40,32';
+   return light ? C'252,226,228' : C'46,20,24';
+}
+
 void AutoZoneRender()
 {
    AutoZoneSync();
@@ -278,7 +289,7 @@ void AutoZoneRender()
          ObjectMove(0,n,0,azZones[i].tStart,azZones[i].low);
          ObjectMove(0,n,1,azZones[i].tEnd,azZones[i].high);
       }
-      color fill=(azZones[i].side>0?AutoZoneBuyColor:AutoZoneSellColor);
+      color fill=AutoZoneResolveColor(azZones[i].side);
       ObjectSetInteger(0,n,OBJPROP_COLOR,fill);
       ObjectSetInteger(0,n,OBJPROP_FILL,true);
       ObjectSetInteger(0,n,OBJPROP_BACK,true);
