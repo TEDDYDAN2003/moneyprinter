@@ -305,9 +305,9 @@ void CFRender(const double bid)
          double slope=(c.p1-c.p0)/(double)(c.t1-c.t0); datetime from=0,to=0; double pFrom=0,pTo=0;
          if(!CFClip(c.t0,c.p0,slope,left,right,low,high,from,to,pFrom,pTo)) continue;
          ResetLastError();
-         if(!ObjectCreate(CF_CHART,n,OBJ_TREND,0,from,pFrom,to,pTo)) { cfCreateFailed++; cfLastCreateError=GetLastError(); continue; }
+         if(!ObjectCreate(CF_CHART,n,OBJ_TREND,0,c.t0,c.p0,c.t1,c.p1)) { cfCreateFailed++; cfLastCreateError=GetLastError(); continue; }
          cfVisibleCount++;
-         ObjectSetInteger(CF_CHART,n,OBJPROP_RAY_RIGHT,false); ObjectSetInteger(CF_CHART,n,OBJPROP_RAY_LEFT,false);
+         ObjectSetInteger(CF_CHART,n,OBJPROP_RAY_RIGHT,true); ObjectSetInteger(CF_CHART,n,OBJPROP_RAY_LEFT,false);
          ObjectSetInteger(CF_CHART,n,OBJPROP_COLOR,c.tf==4?CFH4Color:CFH1Color);
          ObjectSetInteger(CF_CHART,n,OBJPROP_STYLE,c.kind==0?STYLE_SOLID:(c.kind==1?STYLE_DASH:STYLE_DOT));
          ObjectSetInteger(CF_CHART,n,OBJPROP_WIDTH,1); ObjectSetInteger(CF_CHART,n,OBJPROP_SELECTABLE,false); ObjectSetInteger(CF_CHART,n,OBJPROP_HIDDEN,true);
