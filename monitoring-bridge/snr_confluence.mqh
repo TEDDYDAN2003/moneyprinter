@@ -9,7 +9,7 @@ input color CFH1Color=clrGreen;
 input color CFH4Color=clrDodgerBlue;
 input int CFMinContacts=2; // independent rectangle minimum; legacy key lines keep TrendMinContacts
 
-struct CFLine { datetime t0,t1; double p0,p1,atNow,score; int tf,kind,contacts,regions; };
+struct CFLine { datetime t0,t1; double p0,p1,atNow,score; int tf,dir,kind,contacts,regions; };
 CFLine cfLines[];
 bool cfDrawing=false,cfFirst=false,cfRectVisible=true;
 datetime cfFirstTime=0; double cfFirstPrice=0;
@@ -174,21 +174,12 @@ bool CFDuplicatesExisting(const CFLine &c,const datetime now)
 }
 void CFAdd(CFLine &candidate)
 {
-   // Consolidate nearly coincident same-timeframe lines within the rectangle,
-   // comparing their values at BOTH time edges so intersecting lines survive.
-   datetime left=0,right=0; double low=0,high=0;
-   if(!CFRect(left,right,low,high)) return;
-   double tolerance=MathMax(tickSize*2,currentATR*KeyTouchATR);
-   double cs=(candidate.p1-candidate.p0)/(double)(candidate.t1-candidate.t0);
-   double cLeft=candidate.p0+cs*(double)(left-candidate.t0);
-   double cRight=candidate.p0+cs*(double)(right-candidate.t0);
-   for(int i=0;i<ArraySize(cfLines);i++) if(cfLines[i].tf==candidate.tf)
+   // Keep at most one highest-scored candidate per (timeframe, direction),
+   // matching SelectContextTrend's clean BUY/SELL H1/H4 structure.
+   for(int i=0;i<ArraySize(cfLines);i++) if(cfLines[i].tf==candidate.tf && cfLines[i].dir==candidate.dir)
    {
-      double slope=(cfLines[i].p1-cfLines[i].p0)/(double)(cfLines[i].t1-cfLines[i].t0);
-      double otherLeft=cfLines[i].p0+slope*(double)(left-cfLines[i].t0);
-      double otherRight=cfLines[i].p0+slope*(double)(right-cfLines[i].t0);
-      if(MathAbs(cLeft-otherLeft)<=tolerance && MathAbs(cRight-otherRight)<=tolerance)
-      { if(candidate.score>cfLines[i].score) cfLines[i]=candidate; return; }
+      if(candidate.score>cfLines[i].score) cfLines[i]=candidate;
+      return;
    }
    int n=ArraySize(cfLines);
    if(n<CFMaxLines) { ArrayResize(cfLines,n+1); cfLines[n]=candidate; return; }
@@ -242,6 +233,8 @@ void CFScan(const MqlRates &bars[],const int sec,const int dir,const int tf,cons
          // Anchors must be confirmed before a break. Do not count a post-break
          // swing as evidence that the old continuation line was respected.
          if(broken>=0 && b+SwingRight>=broken) { cfEarlyBreakRejected++; continue; }
+         datetime rLeft=0,rRight=0; double rLow=0,rHigh=0;
+         if(broken>=0 && CFRect(rLeft,rRight,rLow,rHigh) && bars[broken].time<rLeft-(datetime)sec*6) { cfReclaimRejected++; continue; }
          int limit=broken>=0?broken-1:last,contacts=0;
          for(int pi=ai;pi<pCount;pi++)
          {
@@ -265,8 +258,8 @@ void CFScan(const MqlRates &bars[],const int sec,const int dir,const int tf,cons
          }
          if(invalid) { cfReclaimRejected++; continue; }
          CFLine c; c.t0=bars[a].time; c.t1=bars[b].time; c.p0=bars[a].close; c.p1=bars[b].close;
-         c.atNow=bars[a].close+slope*(double)(now-bars[a].time); c.tf=tf; c.kind=kind; c.contacts=contacts; c.regions=regions;
-         c.score=contacts*100.0+MathMin((double)(bars[b].time-bars[a].time)/sec,500.0)*0.1-(broken>=0?10.0:0.0);
+         c.atNow=bars[a].close+slope*(double)(now-bars[a].time); c.tf=tf; c.dir=dir; c.kind=kind; c.contacts=contacts; c.regions=regions;
+         c.score=contacts*100.0+MathMin((double)(bars[b].time-bars[a].time)/sec,500.0)*0.1-(broken>=0?25.0:0.0);
          cfQualified++;
          if(!CFDuplicatesExisting(c,now)) CFAdd(c); else cfDuplicate++;
       }

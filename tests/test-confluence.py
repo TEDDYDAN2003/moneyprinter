@@ -75,7 +75,7 @@ match_harness=r"""
 using datetime=long long;
 double MathMax(double a,double b){return std::max(a,b);} double MathMin(double a,double b){return std::min(a,b);} double MathAbs(double a){return std::abs(a);} double MathCeil(double x){return std::ceil(x);} double MathFloor(double x){return std::floor(x);}
 struct TrendCandidate{ bool valid=false; datetime t0=0,t1=0; double p0=0,p1=0; };
-struct CFLine{ datetime t0,t1; double p0,p1,atNow,score; int tf,kind,contacts,regions; };
+struct CFLine{ datetime t0,t1; double p0,p1,atNow,score; int tf,dir,kind,contacts,regions; };
 TrendCandidate buyTrends[3],sellTrends[3]; double tickSize=0.01; bool rectangle=true,showSide=true;
 bool CFRect(datetime &l,datetime &r,double &lo,double &hi){l=20;r=30;lo=110;hi=120;return rectangle;}
 bool SideVisible(int){return showSide;} bool TrendNearNow(const TrendCandidate &x){return x.valid;}
@@ -97,7 +97,7 @@ int main(){
  assert(!CFAnyExistingIntersects(20,30,110,120));
  buyTrends[0]={true,10,20,100,110};
  assert(CFAnyExistingIntersects(20,30,110,120));
- CFLine c{10,20,100,110,190,0,1,0,2,1};
+ CFLine c{10,20,100,110,190,0,1,1,0,2,1};
  assert(CFDuplicatesExisting(c,100));
  // An almost-identical displayed line missing the rectangle must not suppress
  // a genuinely intersecting rectangle candidate.
@@ -125,7 +125,7 @@ harness=r"""
 #include <iostream>
 using datetime=long long;
 struct MqlRates{ datetime time; double close,high,low; };
-struct CFLine{datetime t0,t1; double p0,p1,atNow,score; int tf,kind,contacts,regions;};
+struct CFLine{datetime t0,t1; double p0,p1,atNow,score; int tf,dir,kind,contacts,regions;};
 std::vector<CFLine> lines;
 int SwingLeft=1,SwingRight=1,TrendLookbackBars=100,TrendMinContacts=3,CFMinContacts=2,TrendBreakTicks=0,TrendOriginLookback=1;
 int cfPivH1=0,cfPivH4=0,cfOriginRejected=0,cfRegionRejected=0,cfExcursionRejected=0,cfEarlyBreakRejected=0,cfContactsRejected=0,cfReclaimRejected=0,cfQualified=0,cfDuplicate=0;
