@@ -19,7 +19,9 @@ for s in ([m,r] if replay else [m]):
  assert '!VisiblePlan() || !g_showLabels' in body(s,'DrawPlan')
  if s==m: assert 'TouchedValidate()' in body(s,'Render')
  assert 'ProcessAlerts(tick)' in s and 'UpdateAutoTrends()' in body(s,'Render')
- assert 'AutoTrendObject("BUY_"+tf,buyTrends[i],col,st,false)' in body(s,'Render')
+ assert 'AutoTrendObject("BUY_"+tf,buyTrends[i],col,st,showBuy)' in body(s,'Render')
+ assert 'AutoTrendObject("SELL_"+tf,sellTrends[i],col,st,showSell)' in body(s,'Render')
+ assert 'i==0?CFH1Color:(i==1?CFH4Color:TrendDailyColor)' in body(s,'Render')
  assert 'CFHandleEvent(id,lparam,dparam,sparam)' in s
 if replay:
  assert 'CHARTEVENT_CLICK && cfDrawing' in controller and 'CHARTEVENT_OBJECT_DRAG' in controller and 'sparam==CFRectName()' in controller
@@ -28,8 +30,13 @@ assert 'CFDeleteLines(); CFReset()' in body(c,'CFRender')
 assert 'OBJPROP_TIMEFRAMES,cfRectVisible?OBJ_ALL_PERIODS:OBJ_NO_PERIODS' in c
 assert 'MathMax((double)left,(double)t0)' in body(c,'CFRegionMatch')
 assert 'bars[i].time+sec<=now' in body(c,'CFScan')
-assert 'b+SwingRight>=broken' in body(c,'CFScan')
-assert 'if(invalid) continue' in body(c,'CFScan') and 'if(retested) kind=2' in body(c,'CFScan')
+assert 'if(!rectangle)' in body(c,'CFRender')
+assert 'CFAnyExistingIntersects(left,right,low,high)' in body(c,'CFRender')
+assert 'CFExistingIntersects(tr,side,left,right,low,high)' in body(c,'CFDuplicatesExisting')
+assert 'CFMaxDistanceATR' not in body(c,'CFScan') and 'CFMaxDistanceATR' not in body(c,'CFRegionMatch')
+assert 'buyLevels[' not in body(c,'CFRegionMatch') and 'sellLevels[' not in body(c,'CFRegionMatch')
+assert 'if(kind==0 && broken)' in body(c,'CFScan') and 'kind=2;' in body(c,'CFScan')
+assert 'TrendOriginLookback' in body(c,'CFScan') and 'TrendOriginMoveATR' in body(c,'CFScan')
 assert 'STYLE_SOLID:(c.kind==1?STYLE_DASH:STYLE_DOT)' in c
 assert 'c.tf==4?CFH4Color:CFH1Color' in c
 assert 'g_showLabels' not in body(c,'CFScan')
@@ -47,6 +54,49 @@ with tempfile.TemporaryDirectory() as d:
  subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror',str(p),'-o',d+'/a'],check=True)
  subprocess.run([d+'/a'],check=True)
 
+# Exercise the real rectangle/key-line matching and deduplication logic.
+matching='\n'.join((ret+' '+body(c,name)) for ret,name in [
+ ('bool','CFIntersects'),('int','CFRegionMatch'),('bool','CFExistingVisible'),
+ ('bool','CFExistingIntersects'),('bool','CFAnyExistingIntersects'),('bool','CFDuplicatesExisting')])
+matching=matching.replace('datetime &left,datetime &right,double &low,double &high','datetime &left,datetime &right,double &low,double &high')
+match_harness=r"""
+#include <algorithm>
+#include <cmath>
+#include <cassert>
+#include <iostream>
+using datetime=long long;
+double MathMax(double a,double b){return std::max(a,b);} double MathMin(double a,double b){return std::min(a,b);} double MathAbs(double a){return std::abs(a);}
+struct TrendCandidate{ bool valid=false; datetime t0=0,t1=0; double p0=0,p1=0; };
+struct CFLine{ datetime t0,t1; double p0,p1,atNow,score; int tf,kind,contacts,regions; };
+TrendCandidate buyTrends[3],sellTrends[3]; double tickSize=0.01; bool rectangle=true,showSide=true;
+bool CFRect(datetime &l,datetime &r,double &lo,double &hi){l=20;r=30;lo=110;hi=120;return rectangle;}
+bool SideVisible(int){return showSide;} bool TrendNearNow(const TrendCandidate &x){return x.valid;}
+"""+matching+r"""
+int main(){
+ assert(CFRegionMatch(10,100,1,100,999)==1); // any price distance, bounded intersection
+ assert(CFRegionMatch(10,100,1,100,0)==1); // independent of Bid
+ assert(CFRegionMatch(10,100,0.5,100,0)==1); // touches corner
+ assert(CFRegionMatch(10,100,0.4,100,0)==0); // misses price
+ assert(CFRegionMatch(40,100,1,100,0)==0); // time outside ray start
+ assert(!CFAnyExistingIntersects(20,30,110,120));
+ buyTrends[0]={true,10,20,100,110};
+ assert(CFAnyExistingIntersects(20,30,110,120));
+ CFLine c{10,20,100,110,190,0,1,0,2,1};
+ assert(CFDuplicatesExisting(c,100));
+ // An almost-identical displayed line missing the rectangle must not suppress
+ // a genuinely intersecting rectangle candidate.
+ buyTrends[0]={true,10,20,99.99,109.99};
+ assert(!CFAnyExistingIntersects(20,20,110,110));
+ showSide=false; assert(!CFAnyExistingIntersects(20,30,110,120));
+ rectangle=false; assert(CFRegionMatch(10,100,1,100,0)==0);
+ std::cout << "PASS: actual rectangle matching and existing-line checks\n";
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+ q=Path(d)/'match.cpp';q.write_text(match_harness)
+ subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Wno-unused-parameter','-Werror',str(q),'-o',d+'/match'],check=True)
+ subprocess.run([d+'/match'],check=True)
+
 # Translate the actual close-pivot and scanning functions to a tiny C++ harness.
 scan='void '+body(c,'CFScan')
 scan=scan.replace('const MqlRates &bars[]','const std::vector<MqlRates> &bars').replace('int piv[];', 'std::vector<int> piv;').replace('int sampled[];', 'std::vector<int> sampled;')
@@ -61,13 +111,14 @@ using datetime=long long;
 struct MqlRates{ datetime time; double close,high,low; };
 struct CFLine{datetime t0,t1; double p0,p1,atNow,score; int tf,kind,contacts,regions;};
 std::vector<CFLine> lines;
-int SwingLeft=1,SwingRight=1,TrendLookbackBars=100,TrendMinContacts=2,TrendBreakTicks=0;
-double tickSize=0.01,currentATR=10,KeyTouchATR=0.01,CFMaxDistanceATR=10;
+int SwingLeft=1,SwingRight=1,TrendLookbackBars=100,TrendMinContacts=2,TrendBreakTicks=0,TrendOriginLookback=1;
+double tickSize=0.01,currentATR=10,KeyTouchATR=0.01,TrendOriginMoveATR=0;
 double MathAbs(double a){return std::abs(a);} double MathMax(double a,double b){return std::max(a,b);} double MathMin(double a,double b){return std::min(a,b);} double MathFloor(double a){return std::floor(a);}
 template<typename T> int ArraySize(const std::vector<T>& x){return x.size();}
 template<typename T> void ArrayResize(std::vector<T>& x,int n){x.resize(n);}
 template<typename T> void ArrayCopy(std::vector<T>& a,const std::vector<T>& b){a=b;}
 int CFRegionMatch(datetime,double,double,datetime,double){return 1;}
+bool CFDuplicatesExisting(const CFLine&,datetime){return false;}
 void CFAdd(CFLine &c){lines.push_back(c);}
 """+pivot+'\n'+scan+r"""
 int main(){
@@ -83,9 +134,9 @@ int main(){
  // Wick reaches the line from below while close remains below: retest.
  a[7]={70,12,14.1,11.9}; a.push_back({80,11,11.1,10.9}); lines.clear();
  CFScan(a,10,1,1,80,12); assert(!lines.empty() && lines[0].kind==2);
- // Closing back over the line invalidates the broken candidate.
- a[7]={70,20,20.1,19.9}; lines.clear(); CFScan(a,10,1,1,80,12); for(const auto &x:lines) assert(!(x.t0==10 && x.t1==30));
- std::cout << "PASS: translated intact, break, retest, reclaim and unfinished-bar behavior\\n";
+ // Closing back over the line resets the break state; prior logic retains the line.
+ a[7]={70,20,20.1,19.9}; lines.clear(); CFScan(a,10,1,1,80,12); bool found=false; for(const auto &x:lines) if(x.t0==10 && x.t1==30){found=true; assert(x.kind==0);} assert(found);
+ std::cout << "PASS: translated intact, break, retest, reclaim and unfinished-bar behavior\n";
 }
 """
 with tempfile.TemporaryDirectory() as d:

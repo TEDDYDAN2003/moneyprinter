@@ -4,8 +4,8 @@
 //| Mechanical approximation of the MoneyPrinter / MR.R SNR lessons. |
 //+------------------------------------------------------------------+
 #property strict
-#property version "1.29"
-#property description "SNR v1.29 with local Monitoring, touched levels and key alerts. No trades."
+#property version "1.30"
+#property description "SNR v1.30 with local Monitoring, touched levels and key alerts. No trades."
 
 input group "Mechanical structure (all closes, no future bars)"
 input int    SwingLeft             = 2;     // older candles either side of swing
@@ -1209,7 +1209,7 @@ void DrawControls()
 {
    ControlButton("BTN_LOG",g_panelExpanded ? "HIDE LOG" : "SHOW LOG",PanelRight,88);
    ControlButton("BTN_LABELS",g_showLabels ? "HIDE LABELS" : "SHOW LABELS",PanelRight+94,110);
-   string status=!historyReady ? "NO DATA 1.29" : (!VisiblePlan() ? "WAIT 1.29" : (setup.direction>0 ? "BUY 1.29" : "SELL 1.29"));
+   string status=!historyReady ? "NO DATA 1.30" : (!VisiblePlan() ? "WAIT 1.30" : (setup.direction>0 ? "BUY 1.30" : "SELL 1.30"));
    ControlButton("BADGE",status,PanelRight+210,100);
    // A second compact row keeps the additional controls away from the badge.
    ControlButton("BTN_AUTO_TL",g_showAutoTL ? "HIDE TRENDLINES" : "SHOW TRENDLINES",PanelRight,145,26);
@@ -1269,10 +1269,10 @@ void Render(const MqlTick &tick)
       ChartLevelLabel("BUY_KEY_"+num,"BUY CAND "+num+" "+buyLevels[i].tf+" "+buyLevels[i].kind+(TouchedIs(1,buyLevels[i])?" / TOUCHED":""),showBuy && buyLevels[i].valid?buyLevels[i].price:0,buyCol,2,buyLevels[i].origin);
       ChartLevelLabel("SELL_KEY_"+num,"SELL CAND "+num+" "+sellLevels[i].tf+" "+sellLevels[i].kind+(TouchedIs(-1,sellLevels[i])?" / TOUCHED":""),showSell && sellLevels[i].valid?sellLevels[i].price:0,sellCol,2,sellLevels[i].origin);
       string tf=i==0?"H1":(i==1?"H4":"D1");
-      color col=i==0?TrendH1Color:(i==1?TrendH4Color:TrendDailyColor);
+      color col=i==0?CFH1Color:(i==1?CFH4Color:TrendDailyColor);
       ENUM_LINE_STYLE st=i==0?STYLE_SOLID:(i==1?STYLE_DASH:STYLE_DASHDOT);
-      AutoTrendObject("BUY_"+tf,buyTrends[i],col,st,false);
-      AutoTrendObject("SELL_"+tf,sellTrends[i],col,st,false);
+      AutoTrendObject("BUY_"+tf,buyTrends[i],col,st,showBuy);
+      AutoTrendObject("SELL_"+tf,sellTrends[i],col,st,showSell);
       double bp=0,sp=0;
       if(g_showAutoTL && showBuy && TrendNearNow(buyTrends[i]))
          bp=buyTrends[i].p0+(buyTrends[i].p1-buyTrends[i].p0)*(double)(now-buyTrends[i].t0)/(double)(buyTrends[i].t1-buyTrends[i].t0);
@@ -1280,8 +1280,8 @@ void Render(const MqlTick &tick)
          sp=sellTrends[i].p0+(sellTrends[i].p1-sellTrends[i].p0)*(double)(now-sellTrends[i].t0)/(double)(sellTrends[i].t1-sellTrends[i].t0);
       // Passing zero removes any old TL label/guide. AutoTrendObject and alert
       // monitoring above/below are intentionally independent of this input.
-      ChartLevelLabel("AUTO_BUY_"+tf,"BUY "+tf+" TL NOW",0,col,0);
-      ChartLevelLabel("AUTO_SELL_"+tf,"SELL "+tf+" TL NOW",0,col,0);
+      ChartLevelLabel("AUTO_BUY_"+tf,"BUY "+tf+" TL NOW",ShowTrendlinePriceLabels?bp:0,col,0);
+      ChartLevelLabel("AUTO_SELL_"+tf,"SELL "+tf+" TL NOW",ShowTrendlinePriceLabels?sp:0,col,0);
    }
    TouchedDrawExtra();
    ObjectDelete(0,MP+"AUTO_TL_H1"); ObjectDelete(0,MP+"AUTO_TL_H4"); ObjectDelete(0,MP+"AUTO_TL_D1");
@@ -1298,7 +1298,7 @@ void Render(const MqlTick &tick)
    FlushChartLabels();
    PanelBackgroundBox();
    DrawControls();
-   TextLabel("HEAD","MONEYPRINTER SNR v1.29  |  LEVELS AND CONFIRMATION",DashboardY(),clrGold);
+   TextLabel("HEAD","MONEYPRINTER SNR v1.30  |  LEVELS AND CONFIRMATION",DashboardY(),clrGold);
    TextLabel("W","WEEKLY STORYLINE: "+StoryDirection(weekState),DashboardY()+18,clrWhite);
    TextLabel("WL","W1 support: "+(weekState.support>0?P(weekState.support):"not found")+"   W1 resistance: "+(weekState.resistance>0?P(weekState.resistance):"not found")+"  [purple dotted]",DashboardY()+36,C'205,185,255');
    TextLabel("D","DAILY STORYLINE: "+StoryDirection(dayState),DashboardY()+54,clrWhite);
@@ -1700,7 +1700,7 @@ void Evaluate()
       ApplyDailyReviewBreak(dayState,cachedH4,asiaSnapshot,TimeCurrent());
       // Snapshot diagnostics are in Experts; dates are broker-server times.
       if(midnight!=lastAsiaSnapshot || !historyReady)
-         Print("MP SNR 1.29 D1 snapshot ",TimeToString(asiaSnapshot,TIME_DATE|TIME_MINUTES),
+         Print("MP SNR 1.30 D1 snapshot ",TimeToString(asiaSnapshot,TIME_DATE|TIME_MINUTES),
                " support=",P(dayState.support)," origin=",TimeToString(dayState.supportOrigin,TIME_DATE|TIME_MINUTES),
                " kind=",dayState.supportKind," flip=",(dayState.supportFlipped>0?TimeToString(dayState.supportFlipped,TIME_DATE|TIME_MINUTES):"none"),
                " rejection-end=",TimeToString(dayState.supportReject,TIME_DATE|TIME_MINUTES),
