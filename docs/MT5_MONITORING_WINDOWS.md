@@ -1,3 +1,5 @@
+> Current installation and rectangle controls: [MT5_RECTANGLE_CONFLUENCE.md](MT5_RECTANGLE_CONFLUENCE.md). The `snr_confluence.mqh` companion is required.
+
 # MoneyPrinter local MT5 Monitoring — experimental
 
 This is a separate, read-only monitoring edition based on MoneyPrinter SNR Signals v1.23. It exports the EA's own candidate/plan calculations; it never sends trade commands. The original v1.23 EA is not modified. **Neither the monitoring EA nor the end-to-end connection has yet been compiled or tested in MetaTrader on Windows.** Start with a demo account and treat every output as unverified until tested.

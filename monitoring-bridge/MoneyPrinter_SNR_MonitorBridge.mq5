@@ -4,8 +4,8 @@
 //| Mechanical approximation of the MoneyPrinter / MR.R SNR lessons. |
 //+------------------------------------------------------------------+
 #property strict
-#property version "1.28"
-#property description "SNR v1.28 with local Monitoring, touched levels and key alerts. No trades."
+#property version "1.29"
+#property description "SNR v1.29 with local Monitoring, touched levels and key alerts. No trades."
 
 input group "Mechanical structure (all closes, no future bars)"
 input int    SwingLeft             = 2;     // older candles either side of swing
@@ -1007,7 +1007,7 @@ void BuildSetup(const MqlRates &h4[],const MqlRates &h1[],const MqlTick &tick)
       setup.reason+=" | possible touch; verify bid/ask";
 }
 void DeleteOwned() { ObjectsDeleteAll(0,MP); }
-int DashboardY() { return PanelTop+56; }
+int DashboardY() { return PanelTop+82; }
 void PanelBackgroundBox()
 {
    string n=MP+"PANEL";
@@ -1080,7 +1080,7 @@ void DrawDailyStoryCentre()
 void HLine(const string tag,const double price,const color col,const ENUM_LINE_STYLE style,const datetime origin)
 {
    string n=MP+tag;
-   if(price<=0 || (LevelsFromOrigin && origin<=0)) { ObjectDelete(0,n); return; }
+   if(!g_showLabels || price<=0 || (LevelsFromOrigin && origin<=0)) { ObjectDelete(0,n); return; }
    ENUM_OBJECT wanted=LevelsFromOrigin?OBJ_TREND:OBJ_HLINE;
    int spacing=(int)MathMax(60,PeriodSeconds((ENUM_TIMEFRAMES)_Period));
    if(ObjectFind(0,n)>=0 && (ENUM_OBJECT)ObjectGetInteger(0,n,OBJPROP_TYPE)!=wanted) ObjectDelete(0,n);
@@ -1201,15 +1201,21 @@ void ControlButton(const string tag,const string caption,const int right,const i
    ObjectSetInteger(0,n,OBJPROP_ZORDER,100);
    ObjectSetString(0,n,OBJPROP_TEXT,caption);
 }
+#define CF_CHART 0
+#define CF_NOW TimeCurrent()
+#include "snr_confluence.mqh"
+
 void DrawControls()
 {
    ControlButton("BTN_LOG",g_panelExpanded ? "HIDE LOG" : "SHOW LOG",PanelRight,88);
    ControlButton("BTN_LABELS",g_showLabels ? "HIDE LABELS" : "SHOW LABELS",PanelRight+94,110);
-   string status=!historyReady ? "NO DATA 1.28" : (!VisiblePlan() ? "WAIT 1.28" : (setup.direction>0 ? "BUY 1.28" : "SELL 1.28"));
+   string status=!historyReady ? "NO DATA 1.29" : (!VisiblePlan() ? "WAIT 1.29" : (setup.direction>0 ? "BUY 1.29" : "SELL 1.29"));
    ControlButton("BADGE",status,PanelRight+210,100);
    // A second compact row keeps the additional controls away from the badge.
    ControlButton("BTN_AUTO_TL",g_showAutoTL ? "HIDE TRENDLINES" : "SHOW TRENDLINES",PanelRight,145,26);
    ControlButton("BTN_OBSTACLES",g_showObstacles ? "HIDE OBSTACLE ENTRIES" : "SHOW OBSTACLE ENTRIES",PanelRight+151,185,26);
+   ControlButton("BTN_RECT",cfDrawing ? "CANCEL RECT" : "RECTANGLE",PanelRight,145,52);
+   ControlButton("BTN_RECT_VIS",cfRectVisible ? "HIDE RECTANGLE" : "SHOW RECTANGLE",PanelRight+151,145,52);
    color bg=!historyReady || !VisiblePlan() ? C'80,85,95' : (setup.direction>0 ? C'0,115,75' : C'170,50,60');
    ObjectSetInteger(0,MP+"BADGE",OBJPROP_BGCOLOR,bg);
 }
@@ -1219,7 +1225,7 @@ void DrawPlan()
    HLine("STOP",VisiblePlan()?setup.stop:0,clrTomato,STYLE_DASH,setup.stopOrigin);
    HLine("TARGET",VisiblePlan()?setup.target:0,clrMediumSeaGreen,STYLE_DASH,setup.targetOrigin);
    string profit=MP+"PLAN_PROFIT", loss=MP+"PLAN_LOSS";
-   if(!VisiblePlan()) { ObjectDelete(0,profit); ObjectDelete(0,loss); return; }
+   if(!VisiblePlan() || !g_showLabels) { ObjectDelete(0,profit); ObjectDelete(0,loss); return; }
    datetime right=setup.expires;
    if(ObjectFind(0,profit)<0) ObjectCreate(0,profit,OBJ_RECTANGLE,0,setup.signalClose,setup.entry,right,setup.target);
    if(ObjectFind(0,loss)<0) ObjectCreate(0,loss,OBJ_RECTANGLE,0,setup.signalClose,setup.entry,right,setup.stop);
@@ -1250,6 +1256,7 @@ void Render(const MqlTick &tick)
    ObjectDelete(0,MP+"H4_BUY_CENTER"); ObjectDelete(0,MP+"H4_SELL_CENTER");
    DrawPlan();
    UpdateAutoTrends();
+   CFRender(tick.bid);
    TouchedValidate();
    KeyAlarmValidate();
    BeginChartLabels();
@@ -1264,8 +1271,8 @@ void Render(const MqlTick &tick)
       string tf=i==0?"H1":(i==1?"H4":"D1");
       color col=i==0?TrendH1Color:(i==1?TrendH4Color:TrendDailyColor);
       ENUM_LINE_STYLE st=i==0?STYLE_SOLID:(i==1?STYLE_DASH:STYLE_DASHDOT);
-      AutoTrendObject("BUY_"+tf,buyTrends[i],col,st,showBuy);
-      AutoTrendObject("SELL_"+tf,sellTrends[i],col,st,showSell);
+      AutoTrendObject("BUY_"+tf,buyTrends[i],col,st,false);
+      AutoTrendObject("SELL_"+tf,sellTrends[i],col,st,false);
       double bp=0,sp=0;
       if(g_showAutoTL && showBuy && TrendNearNow(buyTrends[i]))
          bp=buyTrends[i].p0+(buyTrends[i].p1-buyTrends[i].p0)*(double)(now-buyTrends[i].t0)/(double)(buyTrends[i].t1-buyTrends[i].t0);
@@ -1273,8 +1280,8 @@ void Render(const MqlTick &tick)
          sp=sellTrends[i].p0+(sellTrends[i].p1-sellTrends[i].p0)*(double)(now-sellTrends[i].t0)/(double)(sellTrends[i].t1-sellTrends[i].t0);
       // Passing zero removes any old TL label/guide. AutoTrendObject and alert
       // monitoring above/below are intentionally independent of this input.
-      ChartLevelLabel("AUTO_BUY_"+tf,"BUY "+tf+" TL NOW",ShowTrendlinePriceLabels?bp:0,col,0);
-      ChartLevelLabel("AUTO_SELL_"+tf,"SELL "+tf+" TL NOW",ShowTrendlinePriceLabels?sp:0,col,0);
+      ChartLevelLabel("AUTO_BUY_"+tf,"BUY "+tf+" TL NOW",0,col,0);
+      ChartLevelLabel("AUTO_SELL_"+tf,"SELL "+tf+" TL NOW",0,col,0);
    }
    TouchedDrawExtra();
    ObjectDelete(0,MP+"AUTO_TL_H1"); ObjectDelete(0,MP+"AUTO_TL_H4"); ObjectDelete(0,MP+"AUTO_TL_D1");
@@ -1291,7 +1298,7 @@ void Render(const MqlTick &tick)
    FlushChartLabels();
    PanelBackgroundBox();
    DrawControls();
-   TextLabel("HEAD","MONEYPRINTER SNR v1.28  |  LEVELS AND CONFIRMATION",DashboardY(),clrGold);
+   TextLabel("HEAD","MONEYPRINTER SNR v1.29  |  LEVELS AND CONFIRMATION",DashboardY(),clrGold);
    TextLabel("W","WEEKLY STORYLINE: "+StoryDirection(weekState),DashboardY()+18,clrWhite);
    TextLabel("WL","W1 support: "+(weekState.support>0?P(weekState.support):"not found")+"   W1 resistance: "+(weekState.resistance>0?P(weekState.resistance):"not found")+"  [purple dotted]",DashboardY()+36,C'205,185,255');
    TextLabel("D","DAILY STORYLINE: "+StoryDirection(dayState),DashboardY()+54,clrWhite);
@@ -1693,7 +1700,7 @@ void Evaluate()
       ApplyDailyReviewBreak(dayState,cachedH4,asiaSnapshot,TimeCurrent());
       // Snapshot diagnostics are in Experts; dates are broker-server times.
       if(midnight!=lastAsiaSnapshot || !historyReady)
-         Print("MP SNR 1.28 D1 snapshot ",TimeToString(asiaSnapshot,TIME_DATE|TIME_MINUTES),
+         Print("MP SNR 1.29 D1 snapshot ",TimeToString(asiaSnapshot,TIME_DATE|TIME_MINUTES),
                " support=",P(dayState.support)," origin=",TimeToString(dayState.supportOrigin,TIME_DATE|TIME_MINUTES),
                " kind=",dayState.supportKind," flip=",(dayState.supportFlipped>0?TimeToString(dayState.supportFlipped,TIME_DATE|TIME_MINUTES):"none"),
                " rejection-end=",TimeToString(dayState.supportReject,TIME_DATE|TIME_MINUTES),
@@ -1730,10 +1737,11 @@ void Evaluate()
 }
 int OnInit()
 {
-   if(MonitoringClusterATR<=0 || MonitoringStopATR<=0 || MonitoringEntrySpreadMultiplier<0 || MonitoringEntryTicks<1 || MonitoringStopSpreadMultiplier<0 || MonitoringStopTicks<1 || MonitoringPotentialTTLSeconds<0 || MonitoringMaxQuoteAgeSeconds<1 || MonitoringMaxQuoteAgeSeconds>3600 || MonitoringPublishMs<250 || SwingLeft<1 || SwingRight<1 || SwingLeft>10 || SwingRight>10 || ParentHistory<50 || ZoneHistory<30 || MaxH1History<100 || ManualDailySupport<0 || ManualSupportOrigin<0 || AlertTouchTicks<0 || LiveRejectionATR<=0 || LiveRejectionMaxMinutes<0 || ParentWickToleranceTicks<0 || ParentWickToleranceTicks>100 || ATRPeriod<2 || ZoneATRMultiplier<=0 || MinZoneTicks<=0 || StopATRBuffer<0 || MinimumRewardRisk<0 || PipSizeOverride<0 || MaxQuoteAgeSeconds<1 || RayDistanceATR<0 || TrendLookbackBars<20 || TrendLookbackBars>5000 || TrendConfluenceATR<=0 || TrendBreakTicks<0 || (BrokerUTCOffsetHours!=999.0 && (BrokerUTCOffsetHours< -12 || BrokerUTCOffsetHours>14)) || TrendMinContacts<2 || TrendMinContacts>64 || TrendOriginLookback<2 || TrendOriginLookback>500 || TrendOriginMoveATR<=0 || KeyLevelLookback<20 || KeyLevelLookback>2000 || KeyTouchATR<=0 || KeyFreshRetests<0 || ExtraLevelReactions<1 || ExtraLevelGapATR<=0 || ExtraMaxScoreGap<0 || LabelLeftPadding<0 || LabelTopReserve<0 || LabelRowHeight<14 || LabelRowHeight>50 || LabelGuideStart<80 || TimerSeconds<1 || PanelWidth<200 || PanelRight<0 || PanelTop<6 || WarnWeeklyAgeDays<1 || WarnDailyAgeDays<1 || (RequireRayConfluence && !ReadUserRays))
+   if(CFMaxDistanceATR<=0 || CFMaxDistanceATR>20 || CFKeyHorizonHours<=0 || CFKeyHorizonHours>168 || CFMaxLines<1 || CFMaxLines>30 || MonitoringClusterATR<=0 || MonitoringStopATR<=0 || MonitoringEntrySpreadMultiplier<0 || MonitoringEntryTicks<1 || MonitoringStopSpreadMultiplier<0 || MonitoringStopTicks<1 || MonitoringPotentialTTLSeconds<0 || MonitoringMaxQuoteAgeSeconds<1 || MonitoringMaxQuoteAgeSeconds>3600 || MonitoringPublishMs<250 || SwingLeft<1 || SwingRight<1 || SwingLeft>10 || SwingRight>10 || ParentHistory<50 || ZoneHistory<30 || MaxH1History<100 || ManualDailySupport<0 || ManualSupportOrigin<0 || AlertTouchTicks<0 || LiveRejectionATR<=0 || LiveRejectionMaxMinutes<0 || ParentWickToleranceTicks<0 || ParentWickToleranceTicks>100 || ATRPeriod<2 || ZoneATRMultiplier<=0 || MinZoneTicks<=0 || StopATRBuffer<0 || MinimumRewardRisk<0 || PipSizeOverride<0 || MaxQuoteAgeSeconds<1 || RayDistanceATR<0 || TrendLookbackBars<20 || TrendLookbackBars>5000 || TrendConfluenceATR<=0 || TrendBreakTicks<0 || (BrokerUTCOffsetHours!=999.0 && (BrokerUTCOffsetHours< -12 || BrokerUTCOffsetHours>14)) || TrendMinContacts<2 || TrendMinContacts>64 || TrendOriginLookback<2 || TrendOriginLookback>500 || TrendOriginMoveATR<=0 || KeyLevelLookback<20 || KeyLevelLookback>2000 || KeyTouchATR<=0 || KeyFreshRetests<0 || ExtraLevelReactions<1 || ExtraLevelGapATR<=0 || ExtraMaxScoreGap<0 || LabelLeftPadding<0 || LabelTopReserve<0 || LabelRowHeight<14 || LabelRowHeight>50 || LabelGuideStart<80 || TimerSeconds<1 || PanelWidth<200 || PanelRight<0 || PanelTop<6 || WarnWeeklyAgeDays<1 || WarnDailyAgeDays<1 || (RequireRayConfluence && !ReadUserRays))
    { Print("MoneyPrinter SNR: invalid inputs"); return INIT_PARAMETERS_INCORRECT; }
    ResetSetup(); tickSize=_Point; InitAlertState(); TouchedInit(); KeyAlarmInit();
    g_panelExpanded=DashboardStartExpanded; g_showLabels=ShowChartLevelLabels; g_showAutoTL=AutoTrendlines; g_showObstacles=ShowObstacleEntries; candidateCacheValid=false; confirmedCacheTime=0;
+   CFInit();
    MonitorInit(); EventSetTimer(TimerSeconds); Evaluate();
    MqlTick startTick={}; SymbolInfoTick(_Symbol,startTick); if(historyReady) MonitorGroups(startTick); MonitorPublish(startTick,true);
    Print("MoneyPrinter SNR signal-only EA started. No trading operations are implemented.");
@@ -1774,6 +1782,7 @@ void OnTick()
 }
 void OnChartEvent(const int id,const long &lparam,const double &dparam,const string &sparam)
 {
+   if(CFHandleEvent(id,lparam,dparam,sparam)) { Evaluate(); return; }
    if(id==CHARTEVENT_OBJECT_CLICK && sparam==MP+"BTN_LOG")
    {
       g_panelExpanded=!g_panelExpanded;

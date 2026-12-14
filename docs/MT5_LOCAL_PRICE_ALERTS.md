@@ -1,3 +1,5 @@
+> Current installation and rectangle controls: [MT5_RECTANGLE_CONFLUENCE.md](MT5_RECTANGLE_CONFLUENCE.md). The `snr_confluence.mqh` companion is required.
+
 # Local MT5 Price Alerts
 
 Price Alerts run on the **same Windows computer** as MT5 using the loopback server. They are read-only; no trade is sent. No external market price provider is used and there is no cloud fallback.

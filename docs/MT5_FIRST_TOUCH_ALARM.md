@@ -1,3 +1,5 @@
+> Current installation and rectangle controls: [MT5_RECTANGLE_CONFLUENCE.md](MT5_RECTANGLE_CONFLUENCE.md). The `snr_confluence.mqh` companion is required.
+
 # Experimental local first-touch alarm
 
 This adds a website modal and a repeating sound for **visible BUY/SELL key candidates only**. It does not place or modify orders and does not add alarms for W1/D1 lines, trendlines, H4 area edges, or an entry that exists only as a confirmed plan. Existing MT5 alert settings and notifications are unchanged. These instructions are for the local Windows monitoring instance, not the hosted website.
