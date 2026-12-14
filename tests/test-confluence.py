@@ -38,8 +38,12 @@ assert 'CFAnyExistingIntersects(left,right,low,high)' in body(c,'CFRender')
 assert 'CFExistingIntersects(tr,side,left,right,low,high)' in body(c,'CFDuplicatesExisting')
 assert 'CFMaxDistanceATR' not in body(c,'CFScan') and 'CFMaxDistanceATR' not in body(c,'CFRegionMatch')
 assert 'buyLevels[' not in body(c,'CFRegionMatch') and 'sellLevels[' not in body(c,'CFRegionMatch')
-assert 'b+SwingRight>=broken' in body(c,'CFScan') and 'if(invalid) continue' in body(c,'CFScan')
-assert 'contacts<MathMax(2,TrendMinContacts)' in body(c,'CFScan') and 'kind=2;' in body(c,'CFScan')
+assert 'b+SwingRight>=broken' in body(c,'CFScan') and 'cfReclaimRejected++; continue;' in body(c,'CFScan')
+assert 'contacts<CFMinContacts' in body(c,'CFScan') and 'kind=2;' in body(c,'CFScan')
+assert 'TrendMinContacts' not in body(c,'CFScan')
+assert 'input int CFMinContacts=2;' in c
+assert 'cfVisibleCount>0 || CFAnyExistingIntersects' in body(c,'CFRender')
+assert 'objectCreateFailed=' in body(c,'CFRender')
 assert 'TrendOriginLookback' in body(c,'CFScan') and 'TrendOriginMoveATR' in body(c,'CFScan')
 assert 'STYLE_SOLID:(c.kind==1?STYLE_DASH:STYLE_DOT)' in c
 assert 'c.tf==4?CFH4Color:CFH1Color' in c
@@ -123,7 +127,8 @@ using datetime=long long;
 struct MqlRates{ datetime time; double close,high,low; };
 struct CFLine{datetime t0,t1; double p0,p1,atNow,score; int tf,kind,contacts,regions;};
 std::vector<CFLine> lines;
-int SwingLeft=1,SwingRight=1,TrendLookbackBars=100,TrendMinContacts=2,TrendBreakTicks=0,TrendOriginLookback=1;
+int SwingLeft=1,SwingRight=1,TrendLookbackBars=100,TrendMinContacts=3,CFMinContacts=2,TrendBreakTicks=0,TrendOriginLookback=1;
+int cfPivH1=0,cfPivH4=0,cfOriginRejected=0,cfRegionRejected=0,cfExcursionRejected=0,cfEarlyBreakRejected=0,cfContactsRejected=0,cfReclaimRejected=0,cfQualified=0,cfDuplicate=0;
 double tickSize=0.01,currentATR=10,KeyTouchATR=0.01,TrendOriginMoveATR=0;
 double MathAbs(double a){return std::abs(a);} double MathMax(double a,double b){return std::max(a,b);} double MathMin(double a,double b){return std::min(a,b);} double MathFloor(double a){return std::floor(a);}
 template<typename T> int ArraySize(const std::vector<T>& x){return x.size();}
@@ -134,7 +139,7 @@ bool CFDuplicatesExisting(const CFLine&,datetime){return false;}
 void CFAdd(CFLine &c){lines.push_back(c);}
 """+pivot+'\n'+scan+r"""
 int main(){
- // Two ascending troughs and their confirmed right bars.
+ // Exactly two confirmed troughs; legacy requires three but rectangle requires two.
  std::vector<MqlRates> a; double c[]={12,10,13,11,14,15,16};
  for(int i=0;i<7;i++) a.push_back({i*10,c[i],c[i]+0.1,c[i]-0.1});
  CFScan(a,10,1,1,60,14); assert(!lines.empty()); assert(lines[0].kind==0);
@@ -152,9 +157,9 @@ int main(){
  auto interrupted=a; interrupted[2]={20,9,9.1,8.9}; interrupted[7]={70,9,9.1,8.9};
  lines.clear(); CFScan(interrupted,10,1,1,80,12); for(const auto &x:lines) assert(!(x.t0==10 && x.t1==30));
  // A third required contact cannot come from after the break.
- TrendMinContacts=3; a[7]={70,12,14.1,11.9}; lines.clear(); CFScan(a,10,1,1,80,12); for(const auto &x:lines) assert(!(x.t0==10 && x.t1==30));
+ CFMinContacts=3; a[7]={70,12,14.1,11.9}; lines.clear(); CFScan(a,10,1,1,80,12); for(const auto &x:lines) assert(!(x.t0==10 && x.t1==30));
  // Mirror support data to check the same states for resistance.
- TrendMinContacts=2; auto resistance=a;
+ CFMinContacts=2; auto resistance=a;
  for(auto &x:resistance){double h=x.high,l=x.low; x.close=-x.close; x.high=-l; x.low=-h;}
  lines.clear(); CFScan(resistance,10,-1,4,80,-12); bool r=false;
  for(const auto &x:lines) { if(x.t0==10 && x.t1==30){r=true; assert(x.kind==2);} }

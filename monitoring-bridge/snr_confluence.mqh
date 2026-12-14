@@ -7,19 +7,27 @@ input double CFKeyHorizonHours=24.0; // deprecated; retained for saved input com
 input int CFMaxLines=6;             // max drawn H1+H4 candidate lines
 input color CFH1Color=clrGreen;
 input color CFH4Color=clrDodgerBlue;
+input int CFMinContacts=2; // independent rectangle minimum; legacy key lines keep TrendMinContacts
 
 struct CFLine { datetime t0,t1; double p0,p1,atNow,score; int tf,kind,contacts,regions; };
 CFLine cfLines[];
 bool cfDrawing=false,cfFirst=false,cfRectVisible=true;
 datetime cfFirstTime=0; double cfFirstPrice=0;
-string cfCache=""; int cfDrawn=0;
+string cfCache="",cfLastDiagnostic=""; int cfDrawn=0,cfVisibleCount=0;
+int cfPivH1=0,cfPivH4=0,cfOriginRejected=0,cfRegionRejected=0,cfExcursionRejected=0;
+int cfEarlyBreakRejected=0,cfContactsRejected=0,cfReclaimRejected=0,cfQualified=0,cfDuplicate=0,cfCreateFailed=0,cfLastCreateError=0;
+void CFResetDiagnostics()
+{
+   cfPivH1=0; cfPivH4=0; cfOriginRejected=0; cfRegionRejected=0; cfExcursionRejected=0;
+   cfEarlyBreakRejected=0; cfContactsRejected=0; cfReclaimRejected=0; cfQualified=0; cfDuplicate=0; cfCreateFailed=0; cfLastCreateError=0;
+}
 uint cfArmedAt=0;
 string CFRectName() { return "MP_USER_RECT_"+IntegerToString(ChartID()); }
 void CFReset() { cfCache=""; }
 void CFDeleteLines()
 {
    for(int i=0;i<cfDrawn;i++) ObjectDelete(CF_CHART,MP+"CF_LINE_"+IntegerToString(i));
-   cfDrawn=0; ArrayResize(cfLines,0);
+   cfDrawn=0; cfVisibleCount=0; ArrayResize(cfLines,0);
 }
 void CFStatus(const string text)
 {
@@ -197,6 +205,7 @@ void CFScan(const MqlRates &bars[],const int sec,const int dir,const int tf,cons
    int first=MathMax(SwingLeft,last-TrendLookbackBars+1);
    if(sec<=0 || last<first+SwingRight+2 || last<TrendOriginLookback+SwingRight+2) return;
    int piv[]; for(int i=first;i<=last-SwingRight;i++) if(IsClosePivot(bars,i,last,dir)) { int n=ArraySize(piv); ArrayResize(piv,n+1); piv[n]=i; }
+   if(tf==1) cfPivH1+=ArraySize(piv); else cfPivH4+=ArraySize(piv);
    if(ArraySize(piv)>64)
    {
       int sampled[]; ArrayResize(sampled,64); int n=ArraySize(piv);
@@ -206,21 +215,22 @@ void CFScan(const MqlRates &bars[],const int sec,const int dir,const int tf,cons
    double touch=MathMax(currentATR*KeyTouchATR,tickSize*2), breakTol=tickSize*TrendBreakTicks;
    for(int ai=0;ai<ArraySize(piv)-1;ai++) for(int bi=ai+1;bi<ArraySize(piv);bi++)
    {
-      int a=piv[ai],b=piv[bi]; if(bars[b].time<=bars[a].time || a<TrendOriginLookback) continue;
+      int a=piv[ai],b=piv[bi]; if(bars[b].time<=bars[a].time) continue;
+      if(a<TrendOriginLookback) { cfOriginRejected++; continue; }
       bool isOrigin=true;
       for(int q=a-TrendOriginLookback;q<a;q++)
          if((dir>0 && bars[q].close<bars[a].close) || (dir<0 && bars[q].close>bars[a].close)) { isOrigin=false; break; }
-      if(!isOrigin) continue;
+      if(!isOrigin) { cfOriginRejected++; continue; }
       double slope=(bars[b].close-bars[a].close)/(double)(bars[b].time-bars[a].time);
       if(MathAbs(slope)<1e-12) continue;
-      int regions=CFRegionMatch(bars[a].time,bars[a].close,slope,now,bid); if(regions==0) continue;
+      int regions=CFRegionMatch(bars[a].time,bars[a].close,slope,now,bid); if(regions==0) { cfRegionRejected++; continue; }
       double excursion=0;
       for(int j=a+1;j<=b;j++)
       {
          double move=dir>0 ? bars[j].close-bars[a].close : bars[a].close-bars[j].close;
          if(move>excursion) excursion=move;
       }
-      if(excursion<currentATR*TrendOriginMoveATR) continue;
+      if(excursion<currentATR*TrendOriginMoveATR) { cfExcursionRejected++; continue; }
       int broken=-1;
       for(int j=a+1;j<=last;j++)
       {
@@ -229,7 +239,7 @@ void CFScan(const MqlRates &bars[],const int sec,const int dir,const int tf,cons
       }
       // Anchors must be confirmed before a break. Do not count a post-break
       // swing as evidence that the old continuation line was respected.
-      if(broken>=0 && b+SwingRight>=broken) continue;
+      if(broken>=0 && b+SwingRight>=broken) { cfEarlyBreakRejected++; continue; }
       int limit=broken>=0?broken-1:last,contacts=0;
       for(int pi=ai;pi<ArraySize(piv);pi++)
       {
@@ -237,7 +247,7 @@ void CFScan(const MqlRates &bars[],const int sec,const int dir,const int tf,cons
          double line=bars[a].close+slope*(double)(bars[k].time-bars[a].time);
          if(MathAbs(bars[k].close-line)<=touch) contacts++;
       }
-      if(contacts<MathMax(2,TrendMinContacts)) continue;
+      if(contacts<CFMinContacts) { cfContactsRejected++; continue; }
       int kind=0; bool invalid=false;
       if(broken>=0)
       {
@@ -251,23 +261,24 @@ void CFScan(const MqlRates &bars[],const int sec,const int dir,const int tf,cons
             if(touches && (dir>0 ? bars[j].close<=line : bars[j].close>=line)) kind=2;
          }
       }
-      if(invalid) continue;
+      if(invalid) { cfReclaimRejected++; continue; }
       CFLine c; c.t0=bars[a].time; c.t1=bars[b].time; c.p0=bars[a].close; c.p1=bars[b].close;
       c.atNow=bars[a].close+slope*(double)(now-bars[a].time); c.tf=tf; c.kind=kind; c.contacts=contacts; c.regions=regions;
       c.score=contacts*100.0+MathMin((double)(bars[b].time-bars[a].time)/sec,500.0)*0.1-(broken>=0?10.0:0.0);
-      if(!CFDuplicatesExisting(c,now)) CFAdd(c);
+      cfQualified++;
+      if(!CFDuplicatesExisting(c,now)) CFAdd(c); else cfDuplicate++;
    }
 }
 void CFRender(const double bid)
 {
    if(!g_showAutoTL || !historyReady || currentATR<=0 || tickSize<=0 || bid<=0)
-   { CFDeleteLines(); CFReset(); CFStatus(cfDrawing?(cfFirst?"Rectangle: select the opposite corner":"Rectangle: select the first corner"):""); return; }
+   { CFDeleteLines(); CFReset(); cfLastDiagnostic=""; CFStatus(cfDrawing?(cfFirst?"Rectangle: select the opposite corner":"Rectangle: select the first corner"):""); return; }
    datetime now=CF_NOW,left=0,right=0; double low=0,high=0;
    if(now<=0) { CFDeleteLines(); CFReset(); CFStatus("Trendline search: waiting for data"); return; }
    bool rectangle=CFRect(left,right,low,high);
    if(!rectangle)
    {
-      CFDeleteLines(); CFReset();
+      CFDeleteLines(); CFReset(); cfLastDiagnostic="";
       CFStatus(cfDrawing?(cfFirst?"Rectangle: select the opposite corner":"Rectangle: select the first corner"):"");
       return;
    }
@@ -282,7 +293,7 @@ void CFRender(const double bid)
    sig+="|"+IntegerToString((int)SideVisible(1))+IntegerToString((int)SideVisible(-1));
    if(sig!=cfCache)
    {
-      CFDeleteLines(); cfCache=sig;
+      CFDeleteLines(); CFResetDiagnostics(); cfCache=sig;
       CFScan(cachedH1,PeriodSeconds(PERIOD_H1),1,1,now,bid); CFScan(cachedH1,PeriodSeconds(PERIOD_H1),-1,1,now,bid);
       CFScan(cachedH4,PeriodSeconds(PERIOD_H4),1,4,now,bid); CFScan(cachedH4,PeriodSeconds(PERIOD_H4),-1,4,now,bid);
       for(int i=0;i<ArraySize(cfLines);i++)
@@ -290,7 +301,9 @@ void CFRender(const double bid)
          string n=MP+"CF_LINE_"+IntegerToString(i); CFLine c=cfLines[i];
          double slope=(c.p1-c.p0)/(double)(c.t1-c.t0); datetime from=0,to=0; double pFrom=0,pTo=0;
          if(!CFClip(c.t0,c.p0,slope,left,right,low,high,from,to,pFrom,pTo)) continue;
-         if(!ObjectCreate(CF_CHART,n,OBJ_TREND,0,from,pFrom,to,pTo)) continue;
+         ResetLastError();
+         if(!ObjectCreate(CF_CHART,n,OBJ_TREND,0,from,pFrom,to,pTo)) { cfCreateFailed++; cfLastCreateError=GetLastError(); continue; }
+         cfVisibleCount++;
          ObjectSetInteger(CF_CHART,n,OBJPROP_RAY_RIGHT,false); ObjectSetInteger(CF_CHART,n,OBJPROP_RAY_LEFT,false);
          ObjectSetInteger(CF_CHART,n,OBJPROP_COLOR,c.tf==4?CFH4Color:CFH1Color);
          ObjectSetInteger(CF_CHART,n,OBJPROP_STYLE,c.kind==0?STYLE_SOLID:(c.kind==1?STYLE_DASH:STYLE_DOT));
@@ -302,7 +315,19 @@ void CFRender(const double bid)
    if(cfDrawing) CFStatus(cfFirst?"Rectangle: select the opposite corner":"Rectangle: select the first corner");
    else
    {
-      bool found=ArraySize(cfLines)>0 || CFAnyExistingIntersects(left,right,low,high);
-      if(!found) CFStatus("No possible trendline confluence in rectangle"); else CFStatus("");
+      bool found=cfVisibleCount>0 || CFAnyExistingIntersects(left,right,low,high);
+      if(!found)
+      {
+         string detail="Rectangle scan " + _Symbol + " H1/H4 pivots="+IntegerToString(cfPivH1)+"/"+IntegerToString(cfPivH4)+
+            " minContacts="+IntegerToString(CFMinContacts)+" rejected origin="+IntegerToString(cfOriginRejected)+
+            " outside="+IntegerToString(cfRegionRejected)+" excursion="+IntegerToString(cfExcursionRejected)+
+            " earlyBreak="+IntegerToString(cfEarlyBreakRejected)+" contacts="+IntegerToString(cfContactsRejected)+
+            " reclaimed="+IntegerToString(cfReclaimRejected)+" qualified="+IntegerToString(cfQualified)+
+            " duplicateExisting="+IntegerToString(cfDuplicate)+" objectCreateFailed="+IntegerToString(cfCreateFailed)+" objectError="+IntegerToString(cfLastCreateError);
+         if(detail!=cfLastDiagnostic) { Print(detail); cfLastDiagnostic=detail; }
+         CFStatus("No qualified rectangle lines | H1/H4 pivots "+IntegerToString(cfPivH1)+"/"+IntegerToString(cfPivH4)+" | details in Experts");
+         ObjectSetString(CF_CHART,MP+"CF_STATUS",OBJPROP_TOOLTIP,detail);
+      }
+      else { cfLastDiagnostic=""; CFStatus(""); }
    }
 }
