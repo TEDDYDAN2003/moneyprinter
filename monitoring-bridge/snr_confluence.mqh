@@ -195,7 +195,7 @@ void CFScan(const MqlRates &bars[],const int sec,const int dir,const int tf,cons
    int total=ArraySize(bars),last=-1; for(int i=0;i<total-1;i++) if(bars[i].time+sec<=now) last=i;
    int first=MathMax(SwingLeft,last-TrendLookbackBars+1);
    if(sec<=0 || last<first+SwingRight+2 || last<TrendOriginLookback+SwingRight+2) return;
-   int piv[]; for(int i=first;i<=last-SwingRight;i++) if(IsClosePivot(bars,i,last,dir)) { int n=ArraySize(piv); ArrayResize(piv,n+1); piv[n]=i; }
+   int piv[]; for(int i=first;i<=last-SwingRight;i++) if(IsDailyTurn(bars,i,last,dir)) { int n=ArraySize(piv); ArrayResize(piv,n+1); piv[n]=i; }
    if(tf==1) cfPivH1+=ArraySize(piv); else cfPivH4+=ArraySize(piv);
    int pCount=ArraySize(piv);
    bool originOk[]; ArrayResize(originOk,pCount);

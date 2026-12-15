@@ -32,7 +32,7 @@ functions={m.group(1):source[m.start():end_brace(source,m.end())] for m in patte
 digest=lambda s:hashlib.sha256(s.encode()).hexdigest()
 # Two intentionally updated functions and the removed OCL helper are covered by the swing-only tests.
 changed={'BuildFlipStory','StoryH4OCLBreak','ClearComputed','Evaluate','StoryDirection',
-         'DashboardY','DrawControls','DrawPlan','HLine','Render','ProcessAlerts','OnChartEvent','OnInit'} # UI changes checked in test-confluence.py
+         'DashboardY','DrawControls','DrawPlan','HLine','Render','ProcessAlerts','SelectContextTrend','OnChartEvent','OnInit'} # UI changes checked in test-confluence.py
 for name,expected in reference['functions'].items():
     if name in changed: continue
     normalized_body=functions.get(name,'').replace('1.32','1.23').replace('1.31','1.23').replace('1.30','1.23').replace('1.29','1.23').replace('1.28','1.23').replace('1.27','1.23').replace('1.26','1.23')

@@ -116,7 +116,7 @@ with tempfile.TemporaryDirectory() as d:
 # Translate the actual close-pivot and scanning functions to a tiny C++ harness.
 scan='void '+body(c,'CFScan')
 scan=scan.replace('const MqlRates &bars[]','const std::vector<MqlRates> &bars').replace('int piv[];', 'std::vector<int> piv;').replace('bool originOk[];', 'std::vector<bool> originOk;')
-pivot='bool '+body(m,'IsClosePivot').replace('const MqlRates &a[]','const std::vector<MqlRates> &a')
+pivot='bool '+body(m,'IsClosePivot').replace('const MqlRates &a[]','const std::vector<MqlRates> &a')+'\nbool '+body(m,'IsDailyTurn').replace('const MqlRates &a[]','const std::vector<MqlRates> &a')
 harness=r"""
 #include <vector>
 #include <algorithm>
@@ -124,7 +124,7 @@ harness=r"""
 #include <cassert>
 #include <iostream>
 using datetime=long long;
-struct MqlRates{ datetime time; double close,high,low; };
+struct MqlRates{ datetime time; double open,close,high,low; };
 struct CFLine{datetime t0,t1; double p0,p1,atNow,score; int tf,dir,kind,contacts,regions;};
 std::vector<CFLine> lines;
 int SwingLeft=1,SwingRight=1,TrendLookbackBars=100,TrendMinContacts=3,CFMinContacts=2,TrendBreakTicks=0,TrendOriginLookback=1;

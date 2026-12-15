@@ -813,7 +813,7 @@ TrendCandidate SelectContextTrend(const MqlRates &bars[],const int sec,const dat
    // than clipping to the most recent 16 pivots.
    int piv[];
    for(int i=lower;i<=last-SwingRight;i++)
-      if(IsClosePivot(bars,i,last,dir)) { int n=ArraySize(piv); ArrayResize(piv,n+1); piv[n]=i; }
+      if(IsDailyTurn(bars,i,last,dir)) { int n=ArraySize(piv); ArrayResize(piv,n+1); piv[n]=i; }
    if(ArraySize(piv)>64)
    {
       int sampled[]; ArrayResize(sampled,64); int n=ArraySize(piv);
