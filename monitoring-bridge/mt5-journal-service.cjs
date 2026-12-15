@@ -18,6 +18,7 @@ function createMt5JournalService(options = {}) {
     account: null,
     positions: [],
     deals: [],
+    openSymbols: [],
     checkedAt: 0,
   };
   let timer = null;
@@ -29,14 +30,14 @@ function createMt5JournalService(options = {}) {
     try {
       const t = now();
       if (!folder) {
-        latest = { enabled: true, connected: false, account: null, positions: [], deals: [], checkedAt: t };
+        latest = { enabled: true, connected: false, account: null, positions: [], deals: [], openSymbols: [], checkedAt: t };
         return;
       }
       let names = [];
       try {
         names = await fs.promises.readdir(folder);
       } catch {
-        latest = { enabled: true, connected: false, account: null, positions: [], deals: [], checkedAt: t };
+        latest = { enabled: true, connected: false, account: null, positions: [], deals: [], openSymbols: [], checkedAt: t };
         return;
       }
 
@@ -60,8 +61,24 @@ function createMt5JournalService(options = {}) {
       }
 
       if (!best) {
-        latest = { enabled: true, connected: false, account: null, positions: [], deals: [], checkedAt: t };
+        latest = { enabled: true, connected: false, account: null, positions: [], deals: [], openSymbols: [], checkedAt: t };
         return;
+      }
+
+      const openMap = new Map();
+      if (best.openChartsVersion === 1 && Array.isArray(best.openCharts)) {
+        for (const c of best.openCharts) {
+          if (!c || typeof c.symbol !== 'string' || !c.symbol || openMap.has(c.symbol)) continue;
+          openMap.set(c.symbol, {
+            symbol: c.symbol,
+            bid: typeof c.bid === 'number' ? c.bid : null,
+            ask: typeof c.ask === 'number' ? c.ask : null,
+            digits: Number.isInteger(c.digits) ? c.digits : 5,
+            tickSize: typeof c.tickSize === 'number' && c.tickSize > 0 ? c.tickSize : 0,
+            tickValue: typeof c.tickValue === 'number' && c.tickValue > 0 ? c.tickValue : 0,
+            contractSize: typeof c.contractSize === 'number' && c.contractSize > 0 ? c.contractSize : 0,
+          });
+        }
       }
 
       const mj = best.journalVersion === 1 && best.mt5Journal ? best.mt5Journal : null;
@@ -80,6 +97,7 @@ function createMt5JournalService(options = {}) {
         },
         positions: Array.isArray(mj?.positions) ? mj.positions : [],
         deals: Array.isArray(mj?.deals) ? mj.deals : [],
+        openSymbols: Array.from(openMap.values()).sort((a, b) => a.symbol.localeCompare(b.symbol)),
         checkedAt: t,
       };
     } finally {

@@ -172,12 +172,15 @@ string MonitorOpenChartsJSON()
       string symbol=ChartSymbol(chart); MqlTick quote={};
       int digits=(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
       bool got=(symbol!="" && SymbolInfoTick(symbol,quote));
+      double ts=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_SIZE);
+      double tv=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_VALUE);
+      double cs=SymbolInfoDouble(symbol,SYMBOL_TRADE_CONTRACT_SIZE);
       long age=got && serverNow>0 ? (long)serverNow-(long)quote.time : 999999;
       bool fresh=TerminalInfoInteger(TERMINAL_CONNECTED) && got && quote.bid>0 && quote.ask>=quote.bid && age>=-5 && age<=15;
       if(count>0) result+=",";
       result+="{\"symbol\":"+MonitorQ(symbol)+",\"chartId\":"+MonitorQ(IntegerToString(chart));
       result+=",\"bid\":"+(got?DoubleToString(quote.bid,digits):"null")+",\"ask\":"+(got?DoubleToString(quote.ask,digits):"null");
-      result+=",\"digits\":"+IntegerToString(digits)+",\"ageSeconds\":"+IntegerToString(age)+",\"fresh\":"+(fresh?"true":"false")+"}";
+      result+=",\"digits\":"+IntegerToString(digits)+",\"tickSize\":"+DoubleToString(ts,10)+",\"tickValue\":"+DoubleToString(tv,6)+",\"contractSize\":"+DoubleToString(cs,2)+",\"ageSeconds\":"+IntegerToString(age)+",\"fresh\":"+(fresh?"true":"false")+"}";
       count++; chart=ChartNext(chart);
    }
    return result+"]";

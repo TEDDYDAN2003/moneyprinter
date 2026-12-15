@@ -80,7 +80,10 @@ import {
   CLOUD_SYNC_COMPLETE_EVENT,
   TRIGGER_CLOUD_SYNC_EVENT,
 } from "@/components/CloudDataSyncBanner";
-import { useMt5JournalSync } from "@/lib/monitoring/useMt5JournalSync";
+import {
+  computeMt5SymbolMetrics,
+  useMt5JournalSync,
+} from "@/lib/monitoring/useMt5JournalSync";
 
 type LedgerFilter = "all" | "buy" | "sell" | "win" | "loss" | "open";
 type ActiveSectionTab = "trades" | "cashflow";
@@ -419,8 +422,10 @@ export default function JournalPage() {
     const parsedTp = takeProfit.trim() ? parseFloat(takeProfit) : null;
     const parsedSl = stopLoss.trim() ? parseFloat(stopLoss) : null;
     const parsedLev = parseInt(leverage, 10);
-
-    return computeTradeMetrics({
+    const mt5Spec = mt5Sync.openSymbols.find(
+      (s) => s.symbol === symbol || normalizeSymbol(s.symbol) === normalizeSymbol(symbol)
+    );
+    const tradeInput = {
       symbol: symbol || "XAU/USD",
       tradeType,
       lotSize: Number.isFinite(parsedLots) ? parsedLots : 0,
@@ -434,7 +439,13 @@ export default function JournalPage() {
       takeProfit:
         parsedTp !== null && Number.isFinite(parsedTp) ? parsedTp : null,
       leverage: Number.isFinite(parsedLev) ? parsedLev : 500,
-    });
+    };
+
+    if (mt5Spec && mt5Spec.tickSize > 0 && mt5Spec.tickValue > 0) {
+      return computeMt5SymbolMetrics(mt5Spec, tradeInput);
+    }
+
+    return computeTradeMetrics(tradeInput);
   }, [
     symbol,
     tradeType,
@@ -444,6 +455,7 @@ export default function JournalPage() {
     takeProfit,
     stopLoss,
     leverage,
+    mt5Sync.openSymbols,
   ]);
 
   const geometryWarning = useMemo(() => {
@@ -2225,35 +2237,79 @@ export default function JournalPage() {
                     htmlFor="journal-symbol"
                     className="block text-xs font-semibold uppercase tracking-wider text-slate-300"
                   >
-                    Symbol (Currency Pair)
+                    Symbol ({mt5Sync.openSymbols.length > 0 ? "Open MT5 Charts" : "Currency Pair"})
                   </label>
-                  <input
-                    id="journal-symbol"
-                    type="text"
-                    required
-                    value={symbol}
-                    onChange={(e) => setSymbol(e.target.value.toUpperCase())}
-                    placeholder="e.g. XAU/USD, EUR/USD, US30"
-                    className="mt-1.5 w-full rounded-xl border border-slate-800 bg-[#080B10] px-3.5 py-2.5 font-mono text-sm font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
-                  />
-                  <div className="mt-2 flex flex-wrap gap-1">
-                    {POPULAR_SYMBOLS.slice(0, 8).map((sym) => (
-                      <button
-                        key={sym}
-                        type="button"
-                        onClick={() => setSymbol(sym)}
-                        className={`rounded-md border px-2 py-0.5 font-mono text-[10px] transition ${
-                          normalizeSymbol(symbol) === sym
-                            ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300 font-semibold"
-                            : "border-slate-800 bg-[#090D13] text-slate-400 hover:border-slate-700 hover:text-slate-200"
-                        }`}
+                  {mt5Sync.openSymbols.length > 0 ? (
+                    <>
+                      <select
+                        id="journal-symbol"
+                        required
+                        value={
+                          mt5Sync.openSymbols.some((s) => s.symbol === symbol)
+                            ? symbol
+                            : mt5Sync.openSymbols.find(
+                                (s) => normalizeSymbol(s.symbol) === normalizeSymbol(symbol)
+                              )?.symbol || ""
+                        }
+                        onChange={(e) => setSymbol(e.target.value)}
+                        className="mt-1.5 w-full rounded-xl border border-slate-800 bg-[#080B10] px-3.5 py-2.5 font-mono text-sm font-bold text-white focus:border-emerald-500 focus:outline-none"
                       >
-                        {sym === "NAS100" ? "NASDAQ (NAS100)" : sym}
-                      </button>
-                    ))}
-                  </div>
-                  {normalizeSymbol(symbol) === "NAS100" && (
-                    <p className="mt-2 text-[11px] text-amber-300">NASDAQ 100 (NAS100 / US100 / USTEC): P&amp;L and margin estimates assume 1 index unit per lot. Your broker may use a different contract size—check its specifications.</p>
+                        <option value="">Select an open MT5 chart...</option>
+                        {mt5Sync.openSymbols.map((s) => (
+                          <option key={s.symbol} value={s.symbol}>
+                            {s.symbol} {s.bid !== null ? `· Bid ${s.bid.toFixed(s.digits)}` : ""}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {mt5Sync.openSymbols.map((s) => (
+                          <button
+                            key={s.symbol}
+                            type="button"
+                            onClick={() => setSymbol(s.symbol)}
+                            className={`rounded-md border px-2 py-0.5 font-mono text-[10px] transition ${
+                              symbol === s.symbol ||
+                              normalizeSymbol(symbol) === normalizeSymbol(s.symbol)
+                                ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300 font-semibold"
+                                : "border-slate-800 bg-[#090D13] text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                            }`}
+                          >
+                            {s.symbol}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <input
+                        id="journal-symbol"
+                        type="text"
+                        required
+                        value={symbol}
+                        onChange={(e) => setSymbol(e.target.value.toUpperCase())}
+                        placeholder="e.g. XAU/USD, EUR/USD, US30"
+                        className="mt-1.5 w-full rounded-xl border border-slate-800 bg-[#080B10] px-3.5 py-2.5 font-mono text-sm font-bold text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                      />
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {POPULAR_SYMBOLS.slice(0, 8).map((sym) => (
+                          <button
+                            key={sym}
+                            type="button"
+                            onClick={() => setSymbol(sym)}
+                            className={`rounded-md border px-2 py-0.5 font-mono text-[10px] transition ${
+                              normalizeSymbol(symbol) === sym
+                                ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300 font-semibold"
+                                : "border-slate-800 bg-[#090D13] text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                            }`}
+                          >
+                            {sym === "NAS100" ? "NASDAQ (NAS100)" : sym}
+                          </button>
+                        ))}
+                      </div>
+                      {normalizeSymbol(symbol) === "NAS100" && (
+                        <p className="mt-2 text-[11px] text-amber-300">NASDAQ 100 (NAS100 / US100 / USTEC): P&amp;L and margin estimates assume 1 index unit per lot. Your broker may use a different contract size—check its specifications.</p>
+                      )}
+                    </>
                   )}
                 </div>
 

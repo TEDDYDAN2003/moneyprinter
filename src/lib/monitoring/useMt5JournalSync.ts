@@ -44,13 +44,77 @@ export interface Mt5Deal {
   closeTimeUtc: number;
 }
 
+export interface Mt5OpenSymbol {
+  symbol: string;
+  bid: number | null;
+  ask: number | null;
+  digits: number;
+  tickSize: number;
+  tickValue: number;
+  contractSize: number;
+}
+
 export interface Mt5JournalState {
   enabled: boolean;
   connected: boolean;
   account: Mt5AccountInfo | null;
   positions: Mt5Position[];
   deals: Mt5Deal[];
+  openSymbols: Mt5OpenSymbol[];
   syncedCount: number;
+}
+
+/** Compute exact USD risk/reward/P&L from MT5 tickSize & tickValue without spread. */
+export function computeMt5SymbolMetrics(
+  spec: Mt5OpenSymbol,
+  input: {
+    tradeType: "buy" | "sell";
+    lotSize: number;
+    openingPrice: number;
+    closingPrice: number | null;
+    stopLoss: number | null;
+    takeProfit: number | null;
+    leverage: number;
+  }
+) {
+  const lots = input.lotSize > 0 ? input.lotSize : 0;
+  const open = input.openingPrice > 0 ? input.openingPrice : 0;
+  const lev = input.leverage > 0 ? input.leverage : 100;
+  const perPoint = spec.tickSize > 0 && spec.tickValue > 0 ? spec.tickValue / spec.tickSize : 0;
+  const contractUnits = spec.contractSize > 0 ? spec.contractSize : 1;
+  const notionalUsd = lots * contractUnits * open;
+  const usedMarginUsd = notionalUsd > 0 ? notionalUsd / lev : 0;
+
+  const plannedRiskUsd =
+    perPoint > 0 && lots > 0 && open > 0 && input.stopLoss !== null && input.stopLoss > 0
+      ? Math.abs(open - input.stopLoss) * perPoint * lots
+      : null;
+
+  const plannedRewardUsd =
+    perPoint > 0 && lots > 0 && open > 0 && input.takeProfit !== null && input.takeProfit > 0
+      ? Math.abs(input.takeProfit - open) * perPoint * lots
+      : null;
+
+  const plannedRR =
+    plannedRiskUsd !== null && plannedRiskUsd > 0 && plannedRewardUsd !== null
+      ? plannedRewardUsd / plannedRiskUsd
+      : null;
+
+  let realizedPnlUsd: number | null = null;
+  if (perPoint > 0 && lots > 0 && open > 0 && input.closingPrice !== null && input.closingPrice > 0) {
+    const diff = input.tradeType === "buy" ? input.closingPrice - open : open - input.closingPrice;
+    realizedPnlUsd = diff * perPoint * lots;
+  }
+
+  return {
+    contractLabel: `MT5 ${spec.symbol} · $${spec.tickValue.toFixed(2)}/tick`,
+    notionalUsd,
+    usedMarginUsd,
+    plannedRiskUsd,
+    plannedRewardUsd,
+    plannedRR,
+    realizedPnlUsd,
+  };
 }
 
 function findEntryByPositionId(entries: JournalEntry[], positionId: string): JournalEntry | undefined {
@@ -69,6 +133,7 @@ export function useMt5JournalSync(
     account: null,
     positions: [],
     deals: [],
+    openSymbols: [],
     syncedCount: 0,
   });
   const entriesRef = useRef(entries);
@@ -98,6 +163,7 @@ export function useMt5JournalSync(
 
         const positions: Mt5Position[] = Array.isArray(data.positions) ? data.positions : [];
         const deals: Mt5Deal[] = Array.isArray(data.deals) ? data.deals : [];
+        const openSymbols: Mt5OpenSymbol[] = Array.isArray(data.openSymbols) ? data.openSymbols : [];
         const account: Mt5AccountInfo | null = data.account || null;
 
         let changed = false;
@@ -185,6 +251,7 @@ export function useMt5JournalSync(
             account,
             positions,
             deals,
+            openSymbols,
             syncedCount,
           });
         }
