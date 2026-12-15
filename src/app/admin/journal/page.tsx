@@ -80,6 +80,7 @@ import {
   CLOUD_SYNC_COMPLETE_EVENT,
   TRIGGER_CLOUD_SYNC_EVENT,
 } from "@/components/CloudDataSyncBanner";
+import { useMt5JournalSync } from "@/lib/monitoring/useMt5JournalSync";
 
 type LedgerFilter = "all" | "buy" | "sell" | "win" | "loss" | "open";
 type ActiveSectionTab = "trades" | "cashflow";
@@ -257,6 +258,8 @@ export default function JournalPage() {
   useEffect(() => {
     loadAllJournalData();
   }, [loadAllJournalData]);
+
+  const mt5Sync = useMt5JournalSync(entries, loading, loadAllJournalData);
 
   useEffect(() => {
     function handleCloudSyncComplete() {
@@ -996,6 +999,42 @@ export default function JournalPage() {
         </div>
 
         {/* Account & Backtesting Tab Switcher: Real Account | Demo Account | Backtesting */}
+        {mt5Sync.connected && mt5Sync.account && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                MT5 Connected
+              </span>
+              <span className="rounded bg-slate-900/90 px-2 py-0.5 font-mono text-white">
+                #{mt5Sync.account.id}
+              </span>
+              <span className="text-slate-300">{mt5Sync.account.server}</span>
+              <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
+                {mt5Sync.account.tradeMode} · 1:{mt5Sync.account.leverage}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 font-mono text-xs">
+              <span className="text-slate-400">
+                Balance: <strong className="text-white">{formatUsd(mt5Sync.account.balance)}</strong>
+              </span>
+              <span className="text-slate-400">
+                Equity: <strong className="text-white">{formatUsd(mt5Sync.account.equity)}</strong>
+              </span>
+              <span className="text-slate-400">
+                Float:{" "}
+                <strong className={mt5Sync.account.equity - mt5Sync.account.balance >= 0 ? "text-emerald-300" : "text-rose-300"}>
+                  {mt5Sync.account.equity - mt5Sync.account.balance >= 0 ? "+" : ""}
+                  {formatUsd(mt5Sync.account.equity - mt5Sync.account.balance)}
+                </strong>
+              </span>
+              <span className="text-slate-400">
+                Open: <strong className="text-white">{mt5Sync.positions.length}</strong> · Auto-synced:{" "}
+                <strong className="text-emerald-300">{mt5Sync.syncedCount}</strong>
+              </span>
+            </div>
+          </div>
+        )}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <div
             role="tablist"

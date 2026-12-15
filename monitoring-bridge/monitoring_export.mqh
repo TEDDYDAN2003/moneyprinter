@@ -182,6 +182,81 @@ string MonitorOpenChartsJSON()
    }
    return result+"]";
 }
+string MonitorJournalJSON()
+{
+   string mode=(AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_REAL?"real":"demo");
+   long lev=AccountInfoInteger(ACCOUNT_LEVERAGE);
+   long gmtOffset=(long)TimeCurrent()-(long)TimeGMT();
+   string posJson="["; int pCount=0; int totalPos=PositionsTotal();
+   for(int i=0;i<totalPos && pCount<50;i++)
+   {
+      ulong ticket=PositionGetTicket(i);
+      if(ticket==0) continue;
+      string sym=PositionGetString(POSITION_SYMBOL);
+      int digits=(int)SymbolInfoInteger(sym,SYMBOL_DIGITS); if(digits<=0 || digits>12) digits=5;
+      long posId=PositionGetInteger(POSITION_IDENTIFIER);
+      long pType=PositionGetInteger(POSITION_TYPE);
+      double vol=PositionGetDouble(POSITION_VOLUME);
+      double op=PositionGetDouble(POSITION_PRICE_OPEN);
+      double cp=PositionGetDouble(POSITION_PRICE_CURRENT);
+      double sl=PositionGetDouble(POSITION_SL);
+      double tp=PositionGetDouble(POSITION_TP);
+      double prof=PositionGetDouble(POSITION_PROFIT)+PositionGetDouble(POSITION_SWAP);
+      long openUtc=(long)PositionGetInteger(POSITION_TIME)-gmtOffset;
+      if(pCount>0) posJson+=",";
+      posJson+="{\"positionId\":"+MonitorQ(IntegerToString(posId))+",\"symbol\":"+MonitorQ(sym)+",\"side\":"+MonitorQ(pType==POSITION_TYPE_BUY?"buy":"sell");
+      posJson+=",\"volume\":"+DoubleToString(vol,2)+",\"openPrice\":"+DoubleToString(op,digits)+",\"currentPrice\":"+DoubleToString(cp,digits);
+      posJson+=",\"sl\":"+(sl>0?DoubleToString(sl,digits):"null")+",\"tp\":"+(tp>0?DoubleToString(tp,digits):"null");
+      posJson+=",\"profit\":"+DoubleToString(prof,2)+",\"openTimeUtc\":"+IntegerToString(openUtc)+"}";
+      pCount++;
+   }
+   posJson+="]";
+
+   string dealJson="["; int dCount=0;
+   datetime fromTime=TimeCurrent()-86400*30;
+   if(HistorySelect(fromTime,TimeCurrent()))
+   {
+      int totalDeals=HistoryDealsTotal();
+      for(int i=totalDeals-1;i>=0 && dCount<30;i--)
+      {
+         ulong dticket=HistoryDealGetTicket(i);
+         if(dticket==0) continue;
+         long entry=HistoryDealGetInteger(dticket,DEAL_ENTRY);
+         if(entry!=DEAL_ENTRY_OUT && entry!=DEAL_ENTRY_INOUT) continue;
+         long posId=HistoryDealGetInteger(dticket,DEAL_POSITION_ID);
+         if(posId<=0) continue;
+         string sym=HistoryDealGetString(dticket,DEAL_SYMBOL);
+         int digits=(int)SymbolInfoInteger(sym,SYMBOL_DIGITS); if(digits<=0 || digits>12) digits=5;
+         double closePrice=HistoryDealGetDouble(dticket,DEAL_PRICE);
+         double vol=HistoryDealGetDouble(dticket,DEAL_VOLUME);
+         double prof=HistoryDealGetDouble(dticket,DEAL_PROFIT)+HistoryDealGetDouble(dticket,DEAL_COMMISSION)+HistoryDealGetDouble(dticket,DEAL_SWAP);
+         long closeUtc=(long)HistoryDealGetInteger(dticket,DEAL_TIME)-gmtOffset;
+         double openPrice=closePrice; long openUtc=closeUtc;
+         long outType=HistoryDealGetInteger(dticket,DEAL_TYPE);
+         string side=(outType==DEAL_TYPE_SELL?"buy":"sell");
+         for(int j=0;j<totalDeals;j++)
+         {
+            ulong iticket=HistoryDealGetTicket(j);
+            if(iticket==0) continue;
+            if(HistoryDealGetInteger(iticket,DEAL_POSITION_ID)==posId && HistoryDealGetInteger(iticket,DEAL_ENTRY)==DEAL_ENTRY_IN)
+            {
+               openPrice=HistoryDealGetDouble(iticket,DEAL_PRICE);
+               openUtc=(long)HistoryDealGetInteger(iticket,DEAL_TIME)-gmtOffset;
+               long inType=HistoryDealGetInteger(iticket,DEAL_TYPE);
+               side=(inType==DEAL_TYPE_BUY?"buy":"sell");
+               break;
+            }
+         }
+         if(dCount>0) dealJson+=",";
+         dealJson+="{\"positionId\":"+MonitorQ(IntegerToString(posId))+",\"symbol\":"+MonitorQ(sym)+",\"side\":"+MonitorQ(side);
+         dealJson+=",\"volume\":"+DoubleToString(vol,2)+",\"openPrice\":"+DoubleToString(openPrice,digits)+",\"closePrice\":"+DoubleToString(closePrice,digits);
+         dealJson+=",\"profit\":"+DoubleToString(prof,2)+",\"openTimeUtc\":"+IntegerToString(openUtc)+",\"closeTimeUtc\":"+IntegerToString(closeUtc)+"}";
+         dCount++;
+      }
+   }
+   dealJson+="]";
+   return "{\"tradeMode\":"+MonitorQ(mode)+",\"leverage\":"+IntegerToString(lev)+",\"positions\":"+posJson+",\"deals\":"+dealJson+"}";
+}
 void MonitorPublish(const MqlTick &tick,const bool force=false)
 {
    if(!PublishLocalMonitoring || monitorFile=="") return;
@@ -203,6 +278,7 @@ void MonitorPublish(const MqlTick &tick,const bool force=false)
    json+=",\"confirmedPlan\":"+(LivePlanEligible(tick)?"{\"side\":"+MonitorQ(setup.direction>0?"BUY":"SELL")+",\"entry\":"+MonitorNumber(setup.entry)+",\"stop\":"+MonitorNumber(setup.stop)+",\"target\":"+MonitorNumber(setup.target)+"}":"null");
    json+=",\"keyTouchVersion\":1,\"keyTouchEvents\":"+KeyAlarmJSON();
    json+=",\"openChartsVersion\":1,\"openCharts\":"+MonitorOpenChartsJSON();
+   json+=",\"journalVersion\":1,\"mt5Journal\":"+MonitorJournalJSON();
    json+=",\"groups\":[";
    if(ready) for(int i=0;i<ArraySize(mgroups);i++) { if(i>0) json+=","; json+=MonitorGroupJSON(mgroups[i],tick); }
    json+="]}";

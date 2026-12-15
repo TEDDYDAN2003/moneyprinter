@@ -42,11 +42,12 @@ inputs=inputs.replace('// deprecated; retained for saved-input compatibility; no
 assert digest(inputs)==reference['inputs'], 'Legacy inputs changed'
 extra='   json+=",\\\"keyTouchVersion\\\":1,\\\"keyTouchEvents\\\":"+KeyAlarmJSON();\n'
 new_fields='   json+=",\\\"openChartsVersion\\\":1,\\\"openCharts\\\":"+MonitorOpenChartsJSON();\n'
+journal_fields='   json+=",\\\"journalVersion\\\":1,\\\"mt5Journal\\\":"+MonitorJournalJSON();\n'
 start=export.index('// Enumerate charts belonging to this terminal.')
 end=export.index('void MonitorPublish(',start)
 normalized=export[:start]+export[end:]
-assert export.count(extra)==1 and normalized.count(new_fields)==1
-assert digest(normalized.replace(extra,'').replace(new_fields,''))==reference['legacyExportNormalized']
+assert export.count(extra)==1 and normalized.count(new_fields)==1 and normalized.count(journal_fields)==1
+assert digest(normalized.replace(extra,'').replace(new_fields,'').replace(journal_fields,''))==reference['legacyExportNormalized']
 for bad in ('OrderSend(', 'OrderSendAsync(', 'CTrade', 'PositionClose(', 'WebRequest('):
     assert bad not in code+touched+export,bad
 assert 'KeyAlarmTouch(side,c,when);' in touched

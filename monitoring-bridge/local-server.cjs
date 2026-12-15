@@ -4,6 +4,7 @@ process.env.NEXT_TELEMETRY_DISABLED = '1';
 const next = require('next');
 const { createShiftService } = require('./shift-service.cjs');
 const { createPriceAlertService } = require('./price-alert-service.cjs');
+const { createMt5JournalService } = require('./mt5-journal-service.cjs');
 const port = 3210;
 if (process.env.VERCEL) throw new Error('Monitoring must not run on Vercel.');
 process.env.MP_MONITOR_LOCAL = '1';
@@ -15,15 +16,25 @@ app.prepare().then(() => {
   shifts.start();
   const priceAlerts = createPriceAlertService();
   priceAlerts.start();
+  const mt5Journal = createMt5JournalService();
+  mt5Journal.start();
   http.createServer((req, res) => {
     res.setHeader('Cache-Control', 'no-store, private');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; media-src 'self' blob:; img-src 'self' data:; font-src 'self' data:; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; media-src 'self' blob:; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'");
     if (req.headers.host !== `127.0.0.1:${port}`) { res.writeHead(403); res.end('Local host only'); return; }
     const url = new URL(req.url, `http://127.0.0.1:${port}`);
     if (url.pathname === '/') { res.writeHead(302, { Location: '/admin/monitoring' }); res.end(); return; }
+    if (url.pathname === '/api/local-mt5-journal') {
+      res.setHeader('Content-Type','application/json; charset=utf-8');
+      res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+      const origin=req.headers.origin;
+      if(req.headers['x-mp-monitor']!=='same-origin' || req.headers['sec-fetch-site']!=='same-origin' || (origin && origin!==`http://127.0.0.1:${port}`)) {res.writeHead(403);res.end(JSON.stringify({error:'Local same-origin requests only.'}));return;}
+      if(req.method==='GET'){res.writeHead(200);res.end(JSON.stringify(mt5Journal.list()));return;}
+      res.writeHead(405);res.end(JSON.stringify({error:'Method not allowed'}));return;
+    }
     if (url.pathname === '/api/local-price-alerts') {
       res.setHeader('Content-Type','application/json; charset=utf-8');
       res.setHeader('Cross-Origin-Resource-Policy','same-origin');
@@ -58,8 +69,8 @@ app.prepare().then(() => {
         } catch {res.writeHead(400);res.end(JSON.stringify({error:'Invalid request'}));}
       }); return;
     }
-    if (!(url.pathname === '/admin/monitoring' || url.pathname === '/admin/alerts' || url.pathname === '/api/monitoring' || url.pathname.startsWith('/_next/') || url.pathname === '/favicon.ico')) {
-      res.writeHead(404); res.end('The local monitoring instance only serves the Monitoring tab.'); return;
+    if (!(url.pathname === '/admin/monitoring' || url.pathname === '/admin/alerts' || url.pathname === '/admin/journal' || url.pathname === '/api/monitoring' || url.pathname.startsWith('/_next/') || url.pathname === '/favicon.ico')) {
+      res.writeHead(404); res.end('The local monitoring instance only serves Monitoring, Alerts, and Journal.'); return;
     }
     handler(req, res).catch(() => { if (!res.headersSent) res.writeHead(500); res.end('Local server error'); });
   }).listen(port, '127.0.0.1', () => console.log(`MoneyPrinter Monitoring: http://127.0.0.1:${port}/admin/monitoring\nRead-only, same computer only. Close this window to stop.`));
