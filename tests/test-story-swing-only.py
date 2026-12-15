@@ -18,8 +18,8 @@ sources=[p.read_text() for p in files]
 for p,s in zip(files,sources):
     f=body(s,'BuildFlipStory')
     assert 'StoryH4OCLBreak' not in s, p
-    assert 'bool bull=bs>=0 && StorySwingBreak(lower,begin,end,lowerSec,1,sb);' in f,p
-    assert 'bool bear=br>=0 && StorySwingBreak(lower,begin,end,lowerSec,-1,rb);' in f,p
+    assert 'bool bull=pendingBull>=0 && StorySwingBreak(lower,begin,end,lowerSec,1,sb);' in f,p
+    assert 'bool bear=pendingBear>=0 && StorySwingBreak(lower,begin,end,lowerSec,-1,rb);' in f,p
     assert 'st.breakClose=bull?sb:rb; st.breakType="SWING";' in f,p
     assert 'if(bull && bear) st.review=true;' in f,p
     assert 'CompleteDailyH4(lower,begin,end)' in f,p

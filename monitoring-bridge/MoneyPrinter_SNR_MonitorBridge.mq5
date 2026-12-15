@@ -350,6 +350,7 @@ Story BuildFlipStory(const MqlRates &parent[],const MqlRates &lower[],const int 
    FlipLevel levels[];
    if(daily) ArrayResize(dailyStoryLevels,0); else ArrayResize(weeklyStoryLevels,0);
    int n=ArraySize(parent), ln=ArraySize(lower); if(n<15 || ln<15 || reference<=0) return st;
+   int pendingBull=-1, pendingBear=-1; datetime pendingBullStart=0, pendingBearStart=0;
    for(int i=0;i<n-1;i++)
    {
       datetime begin=parent[i].time, end=begin+parentSec;
@@ -385,8 +386,8 @@ Story BuildFlipStory(const MqlRates &parent[],const MqlRates &lower[],const int 
       // One wick can cross many levels. Record only the selected closest-to-
       // extreme candidate as this candle's rejection, not every crossed level.
       // This is still a mechanical approximation of a discretionary rejection.
-      if(bs>=0) levels[bs].lastReject=end;
-      if(br>=0) levels[br].lastReject=end;
+      if(bs>=0) { levels[bs].lastReject=end; pendingBull=bs; pendingBullStart=begin; }
+      if(br>=0) { levels[br].lastReject=end; pendingBear=br; pendingBearStart=begin; }
       // A prior confirmed bias is carried, but a close through its source level
       // requests review; it is not an automatic reversal.
       if(st.direction>0 && st.basis>0 && parent[i].close<st.basis) st.review=true;
@@ -401,14 +402,15 @@ Story BuildFlipStory(const MqlRates &parent[],const MqlRates &lower[],const int 
          datetime sb=0,rb=0;
          // Storyline breaks require a completed close across a confirmed swing.
          // An H4 OCL cross is not evidence, a signal, or a fallback.
-         bool bull=bs>=0 && StorySwingBreak(lower,begin,end,lowerSec,1,sb);
-         bool bear=br>=0 && StorySwingBreak(lower,begin,end,lowerSec,-1,rb);
+         bool bull=pendingBull>=0 && StorySwingBreak(lower,begin,end,lowerSec,1,sb);
+         bool bear=pendingBear>=0 && StorySwingBreak(lower,begin,end,lowerSec,-1,rb);
          if(bull && bear) st.review=true;
          else if(bull || bear)
          {
-            int j=bull?bs:br; st.direction=bull?1:-1; st.confirmed=end; st.changes++; st.review=false; st.reviewData=false; st.intradayReviewBreak=false;
-            st.basis=levels[j].price; st.basisFormed=levels[j].formed; st.basisFlipped=levels[j].flippedAt; st.basisKind=levels[j].kind; st.rejectionStart=begin;
+            int j=bull?pendingBull:pendingBear; st.direction=bull?1:-1; st.confirmed=end; st.changes++; st.review=false; st.reviewData=false; st.intradayReviewBreak=false;
+            st.basis=levels[j].price; st.basisFormed=levels[j].formed; st.basisFlipped=levels[j].flippedAt; st.basisKind=levels[j].kind; st.rejectionStart=bull?pendingBullStart:pendingBearStart;
             st.breakClose=bull?sb:rb; st.breakType="SWING";
+            if(bull) pendingBull=-1; else pendingBear=-1;
          }
       }
       // Completed parent closes break levels and flip their polarity. Intraday
@@ -416,7 +418,11 @@ Story BuildFlipStory(const MqlRates &parent[],const MqlRates &lower[],const int 
       for(int j=0;j<ArraySize(levels);j++)
       {
          if((levels[j].direction>0 && parent[i].close<levels[j].price) || (levels[j].direction<0 && parent[i].close>levels[j].price))
-         { levels[j].direction=-levels[j].direction; levels[j].flipped=true; levels[j].flippedAt=end; levels[j].lastReject=0; }
+         {
+            levels[j].direction=-levels[j].direction; levels[j].flipped=true; levels[j].flippedAt=end; levels[j].lastReject=0;
+            if(j==pendingBull) pendingBull=-1;
+            if(j==pendingBear) pendingBear=-1;
+         }
       }
       int k=i-SwingRight;
       if(k>=SwingLeft)
