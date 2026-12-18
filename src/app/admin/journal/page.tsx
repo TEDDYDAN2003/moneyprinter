@@ -76,6 +76,7 @@ import { BacktestStrategyPiePanel } from "@/components/StrategyWinPieChart";
 import { JournalPnlCalendar } from "@/components/JournalPnlCalendar";
 import { PriceReviewChecklist } from "@/components/PriceReviewChecklist";
 import { JournalImageViewer } from "@/components/JournalImageViewer";
+import { ReplayBacktestPanel } from "@/components/ReplayBacktestPanel";
 import {
   CLOUD_SYNC_COMPLETE_EVENT,
   TRIGGER_CLOUD_SYNC_EVENT,
@@ -1386,6 +1387,8 @@ export default function JournalPage() {
         />
       )}
 
+      {isBacktestMode && !modalOpen && <ReplayBacktestPanel strategyId={strategyId} />}
+
       {/* Section Switcher (shown on Real/Demo; Backtesting goes straight to Backtest Setups) */}
       {!isBacktestMode && (
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2098,6 +2101,8 @@ export default function JournalPage() {
                   <span>{formError}</span>
                 </div>
               )}
+
+              {formAccountType === "backtest" && !editingEntry && <ReplayBacktestPanel strategyId={strategyId} />}
 
               {/* Row 0: Record Mode (Real | Demo | Backtesting) */}
               <div>

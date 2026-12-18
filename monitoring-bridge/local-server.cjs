@@ -5,6 +5,7 @@ const next = require('next');
 const { createShiftService } = require('./shift-service.cjs');
 const { createPriceAlertService } = require('./price-alert-service.cjs');
 const { createMt5JournalService } = require('./mt5-journal-service.cjs');
+const { createBacktestService } = require('./backtest-service.cjs');
 const port = 3210;
 if (process.env.VERCEL) throw new Error('Monitoring must not run on Vercel.');
 process.env.MP_MONITOR_LOCAL = '1';
@@ -18,6 +19,7 @@ app.prepare().then(() => {
   priceAlerts.start();
   const mt5Journal = createMt5JournalService();
   mt5Journal.start();
+  const backtest = createBacktestService();
   http.createServer((req, res) => {
     res.setHeader('Cache-Control', 'no-store, private');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -27,6 +29,29 @@ app.prepare().then(() => {
     if (req.headers.host !== `127.0.0.1:${port}`) { res.writeHead(403); res.end('Local host only'); return; }
     const url = new URL(req.url, `http://127.0.0.1:${port}`);
     if (url.pathname === '/') { res.writeHead(302, { Location: '/admin/monitoring' }); res.end(); return; }
+    if (url.pathname === '/api/local-backtest') {
+      res.setHeader('Content-Type','application/json; charset=utf-8');
+      res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+      const origin=req.headers.origin;
+      if(req.headers['x-mp-monitor']!=='same-origin' || req.headers['sec-fetch-site']!=='same-origin' || (origin && origin!==`http://127.0.0.1:${port}`)) {res.writeHead(403);res.end(JSON.stringify({error:'Local same-origin requests only.'}));return;}
+      if(req.method==='GET') {
+        backtest.poll().then(()=>{res.writeHead(200);res.end(JSON.stringify(backtest.list()));}).catch(()=>{res.writeHead(503);res.end(JSON.stringify({error:'Could not read replay state.'}));});return;
+      }
+      if(req.method!=='POST') {res.writeHead(405);res.end(JSON.stringify({error:'Method not allowed'}));return;}
+      if(!(req.headers['content-type']||'').toLowerCase().startsWith('application/json')) {res.writeHead(415);res.end(JSON.stringify({error:'JSON required'}));return;}
+      let body='',tooLarge=false;
+      req.on('data',chunk=>{body+=chunk;if(body.length>8192){tooLarge=true;req.destroy();}});
+      req.on('end',async()=>{
+        if(tooLarge)return;
+        try {
+          const v=JSON.parse(body);let result;
+          if(v.action==='start') result=await backtest.start(v);
+          else if(v.action==='end') {backtest.end();result=backtest.list();}
+          else result=await backtest.action(v);
+          res.writeHead(200);res.end(JSON.stringify(result));
+        } catch(e) {res.writeHead(400);res.end(JSON.stringify({error:e.message||'Simulation request failed'}));}
+      });return;
+    }
     if (url.pathname === '/api/local-mt5-journal') {
       res.setHeader('Content-Type','application/json; charset=utf-8');
       res.setHeader('Cross-Origin-Resource-Policy','same-origin');

@@ -142,30 +142,30 @@ void CFAdd(CFLine &c){lines.push_back(c);}
 int main(){
  // Exactly two confirmed troughs; legacy requires three but rectangle requires two.
  std::vector<MqlRates> a; double c[]={12,10,13,11,14,15,16};
- for(int i=0;i<7;i++) a.push_back({i*10,c[i],c[i]+0.1,c[i]-0.1});
+ for(int i=0;i<7;i++) a.push_back({i*10,c[i]+(i%2?0.05:-0.05),c[i],c[i]+0.1,c[i]-0.1});
  CFScan(a,10,1,1,60,14); assert(!lines.empty()); assert(lines[0].kind==0);
  // At time 60, bar 5 completed but bar 6 is unfinished and may not break it.
  lines.clear(); a[6].close=1; a[6].low=1; CFScan(a,10,1,1,60,14); assert(!lines.empty() && lines[0].kind==0);
  // Reveal a close under support, still awaiting a retest.
- a[6]={60,10,10.1,9.9}; a.push_back({70,9,9.1,8.9}); lines.clear();
+ a[6]={60,10.05,10,10.1,9.9}; a.push_back({70,9.05,9,9.1,8.9}); lines.clear();
  CFScan(a,10,1,1,70,12); assert(!lines.empty() && lines[0].kind==1);
  // Wick reaches the line from below while close remains below: retest.
- a[7]={70,12,14.1,11.9}; a.push_back({80,11,11.1,10.9}); lines.clear();
+ a[7]={70,12.05,12,14.1,11.9}; a.push_back({80,11.05,11,11.1,10.9}); lines.clear();
  CFScan(a,10,1,1,80,12); assert(!lines.empty() && lines[0].kind==2);
  // A closing reclaim invalidates the old break candidate instead of resetting it.
- a[7]={70,20,20.1,19.9}; lines.clear(); CFScan(a,10,1,1,80,12); for(const auto &x:lines) assert(!(x.t0==10 && x.t1==30));
+ a[7]={70,20.05,20,20.1,19.9}; lines.clear(); CFScan(a,10,1,1,80,12); for(const auto &x:lines) assert(!(x.t0==10 && x.t1==30));
  // A close through between anchors prevents a later anchor from rescuing it.
- auto interrupted=a; interrupted[2]={20,9,9.1,8.9}; interrupted[7]={70,9,9.1,8.9};
+ auto interrupted=a; interrupted[2]={20,9.05,9,9.1,8.9}; interrupted[7]={70,9.05,9,9.1,8.9};
  lines.clear(); CFScan(interrupted,10,1,1,80,12); for(const auto &x:lines) assert(!(x.t0==10 && x.t1==30));
  // A third required contact cannot come from after the break.
- CFMinContacts=3; a[7]={70,12,14.1,11.9}; lines.clear(); CFScan(a,10,1,1,80,12); for(const auto &x:lines) assert(!(x.t0==10 && x.t1==30));
+ CFMinContacts=3; a[7]={70,12.05,12,14.1,11.9}; lines.clear(); CFScan(a,10,1,1,80,12); for(const auto &x:lines) assert(!(x.t0==10 && x.t1==30));
  // Mirror support data to check the same states for resistance.
  CFMinContacts=2; auto resistance=a;
- for(auto &x:resistance){double h=x.high,l=x.low; x.close=-x.close; x.high=-l; x.low=-h;}
+ for(auto &x:resistance){double h=x.high,l=x.low; x.open=-x.open; x.close=-x.close; x.high=-l; x.low=-h;}
  lines.clear(); CFScan(resistance,10,-1,4,80,-12); bool r=false;
  for(const auto &x:lines) { if(x.t0==10 && x.t1==30){r=true; assert(x.kind==2);} }
  assert(r);
- resistance[7]={70,-20,-19.9,-20.1}; lines.clear(); CFScan(resistance,10,-1,4,80,-12);
+ resistance[7]={70,-20.05,-20,-19.9,-20.1}; lines.clear(); CFScan(resistance,10,-1,4,80,-12);
  for(const auto &x:lines) assert(!(x.t0==10 && x.t1==30));
  std::cout << "PASS: translated intact, break, retest, reclaim and unfinished-bar behavior\n";
 }

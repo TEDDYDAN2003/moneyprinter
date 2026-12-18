@@ -1,0 +1,136 @@
+'use strict';
+// Local simulation only. No MT5 account/order APIs are called.
+const fs=require('node:fs');
+const path=require('node:path');
+const os=require('node:os');
+const {randomUUID}=require('node:crypto');
+const {createBacktest,defaultSpread}=require('./backtest-engine.cjs');
+const {createReplayDiscovery}=require('./replay-discovery-service.cjs');
+function createBacktestService(options={}) {
+  const discovery=options.discovery || createReplayDiscovery(options);
+  const stateDir=options.stateDir || process.env.MP_BACKTEST_STATE_DIR || (process.env.LOCALAPPDATA?path.join(process.env.LOCALAPPDATA,'MoneyPrinter','Backtest'):path.join(os.homedir(),'.moneyprinter-backtest'));
+  const stateFile=path.join(stateDir,'session.json');
+  let saved=null,engine=null,error='';
+  const fail=m=>{throw new Error(m)};
+  try {
+    if(fs.existsSync(stateFile)) {
+      saved=JSON.parse(fs.readFileSync(stateFile,'utf8'));
+      if(saved.version!==1 || !saved.config || !saved.checkpoint) fail('Invalid saved session');
+      engine=createBacktest(saved.config,saved.checkpoint);
+    }
+  } catch {saved=null;engine=null;error='Could not load the saved backtest; trading is disabled to protect the record.';}
+  function save(next,sim) {
+    fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
+    const data={...next,checkpoint:sim.checkpoint()};
+    const tmp=stateFile+'.tmp';
+    fs.writeFileSync(tmp,JSON.stringify(data),{mode:0o600});fs.renameSync(tmp,stateFile);
+    saved=data;engine=sim;
+  }
+  function logBuffer(info) {
+    if(!discovery.folder || !/^stream_\d+_-?\d+_\d+_\d+$/.test(info.stream)) fail('Invalid replay stream');
+    const file=path.join(discovery.folder,info.stream+'.csv');
+    if(info.sequence===0 && !fs.existsSync(file)) return Buffer.alloc(0);
+    const st=fs.lstatSync(file);
+    if(!st.isFile() || st.isSymbolicLink() || st.size>64*1024*1024) fail('Replay event log unavailable or too large');
+    return fs.readFileSync(file);
+  }
+  function decode(buf,offset,limit,after) {
+    let pos=offset,seq=after,events=[];
+    if(!Number.isSafeInteger(offset) || offset<0 || offset>buf.length) fail('Replay event log was truncated');
+    while(seq<limit) {
+      const end=buf.indexOf(10,pos);if(end<0) fail('Waiting for complete replay events');
+      const parts=buf.subarray(pos,end).toString('utf8').trim().split(';');
+      const n=Number(parts[0]),time=Number(parts[2]);
+      if(parts.length!==7 || n!==seq+1 || !Number.isSafeInteger(time) || time<=0 || !['B','R'].includes(parts[1])) fail('Replay event log is invalid or missing an event');
+      if(parts[1]==='B') {
+        const vals=parts.slice(3).map(Number);
+        if(vals.some(v=>!Number.isFinite(v)||v<=0)) fail('Invalid replay price');
+        events.push({type:'B',bar:{time,open:vals[0],high:vals[1],low:vals[2],close:vals[3]}});
+      } else events.push({type:'R',time});
+      pos=end+1;seq=n;
+    }
+    return {offset:pos,seq,events};
+  }
+  function findOffset(info,buf) {
+    if(info.sequence===0) return 0;
+    return decode(buf,0,info.sequence,0).offset;
+  }
+  function currentReplay() {return saved && discovery.list().find(r=>r.stream===saved.stream);}
+  async function poll() {
+    await discovery.tick();
+    if(!saved || !engine) return;
+    let r=currentReplay();
+    if(!r && saved.chartId && saved.replaySymbol) {
+      // A reattached controller gets a new stream. Resume only at the exact
+      // saved cursor and quote before it has emitted new bars.
+      const view=engine.summary();
+      const matches=discovery.list().filter(x=>x.chartId===saved.chartId && x.replaySymbol===saved.replaySymbol &&
+        x.source===saved.config.symbol && x.sequence===0 && !x.playing && x.streamOk && x.cursor===view.time &&
+        Math.abs(x.bid-view.bid)<=saved.config.tickSize*0.01);
+      if(matches.length===1) {
+        try {save({...saved,stream:matches[0].stream,replayId:matches[0].id,sequence:0,offset:0},engine);r=matches[0];}
+        catch {error='Could not save replay reconnection; simulation is paused.';return;}
+      }
+    }
+    if(!r) {error='Replay controller offline; simulation is paused.';return;}
+    if(!r.streamOk) {error='Replay event journal failed; simulation is paused.';return;}
+    if(r.sequence<saved.sequence) {error='Replay event log was reset; start a new simulation.';return;}
+    try {
+      if(r.sequence===saved.sequence) {
+        const view=engine.summary();
+        if(view.time!==r.cursor || Math.abs(view.bid-r.bid)>saved.config.tickSize*0.01) fail('Waiting for replay chart and event journal to synchronize');
+        error='';return;
+      }
+      const buf=logBuffer(r),limit=Math.min(r.sequence,saved.sequence+500),chunk=decode(buf,saved.offset,limit,saved.sequence);
+      const trial=createBacktest(saved.config,engine.checkpoint());
+      for(const e of chunk.events) {if(e.type==='B') trial.bar(e.bar);else trial.rewind(e.time);}
+      const view=trial.summary();
+      if(chunk.seq===r.sequence && (view.time!==r.cursor || Math.abs(view.bid-r.bid)>saved.config.tickSize*0.01)) fail('Waiting for replay chart and event journal to synchronize');
+      save({...saved,sequence:chunk.seq,offset:chunk.offset},trial);
+      error=chunk.seq<r.sequence?'Catching up with revealed replay bars; actions are paused.':'';
+    } catch(e) {error=e.message || 'Replay data could not be synchronized.';}
+  }
+  async function start(input) {
+    await discovery.tick();if(error && !saved) fail(error);
+    if(saved) fail('End the current simulation before starting another');
+    const r=discovery.list().find(v=>v.id===input.replayId);
+    if(!r || !r.streamOk || r.playing) fail('Choose an active, paused replay chart');
+    if(r.accountCurrency!=='USD' || ![r.tickSize,r.tickValue,r.volumeMin,r.volumeMax,r.volumeStep].every(x=>x>0)) fail('The source symbol must provide valid USD tick and volume specifications');
+    if(!['XAUUSD','US30','USTEC100'].includes(input.asset)) fail('Choose a supported asset');
+    const patterns={XAUUSD:/^XAUUSD/i,US30:/^US30/i,USTEC100:/^(USTEC100|USTEC|NAS100|US100)/i};
+    if(!patterns[input.asset].test(r.source)) fail('Selected replay symbol does not match the asset');
+    if(typeof input.strategy!=='string' || !input.strategy.trim() || input.strategy.length>120) fail('Choose a strategy');
+    const spread=input.spread===undefined?defaultSpread(input.asset):input.spread;
+    const config={symbol:r.source,tickValueCurrency:'USD',balance:input.balance,tickSize:r.tickSize,tickValue:r.tickValue,volumeMin:r.volumeMin,volumeMax:r.volumeMax,volumeStep:r.volumeStep,spread,startTime:r.cursor,startBid:r.bid};
+    const sim=createBacktest(config);const buf=logBuffer(r),offset=findOffset(r,buf);
+    save({version:1,id:randomUUID(),chartId:r.chartId,replaySymbol:r.replaySymbol,stream:r.stream,replayId:r.id,sequence:r.sequence,offset,config,asset:input.asset,strategy:input.strategy,createdAt:Date.now()},sim);error='';return list();
+  }
+  async function action(input) {
+    if(!saved || !engine) fail('No simulation is active');
+    await poll();
+    const r=currentReplay();
+    if(error || !r || r.playing) fail(error || 'Pause replay before submitting a simulated action');
+    // Browser confirms the exact sampled replay cursor to avoid executing on an
+    // out-of-date price. No action is ever sent to the MT5 trading system.
+    if(input.expectedCursor!==r.cursor || input.expectedSequence!==r.sequence) fail('Replay moved; review the latest price and retry');
+    const trial=createBacktest(saved.config,engine.checkpoint());
+    if(input.action==='place') trial.place(input.order);
+    else if(input.action==='close') trial.close(input.id);
+    else if(input.action==='cancel') trial.cancel(input.id);
+    else fail('Invalid simulation action');
+    save(saved,trial);return list();
+  }
+  function end() {
+    if(!saved) return;
+    // Archive before clearing; simulated trades do not alter real journal records.
+    const archive=path.join(stateDir,'sessions');fs.mkdirSync(archive,{recursive:true,mode:0o700});
+    const id=typeof saved.id==='string' && /^[0-9a-f-]{36}$/.test(saved.id)?saved.id:randomUUID();
+    const target=path.join(archive,id+'.json');
+    if(fs.existsSync(target)) fail('Session archive already exists');
+    fs.writeFileSync(target,JSON.stringify({...saved,finishedAt:Date.now()}),{mode:0o600,flag:'wx'});
+    fs.unlinkSync(stateFile);saved=null;engine=null;error='';
+  }
+  function list() {return {replays:discovery.list(),session:saved&&engine?{asset:saved.asset,strategy:saved.strategy,stream:saved.stream,sequence:saved.sequence,...engine.summary()}:null,error};}
+  return {poll,start,action,end,list};
+}
+module.exports={createBacktestService};
