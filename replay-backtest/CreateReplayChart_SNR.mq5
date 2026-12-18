@@ -1,15 +1,16 @@
 // CreateReplayChart v2.13: original v2.12 replay creation plus SNR flag.
 // Use with ReplayController_SNR.mq5. Legacy SNR files are not modified.
 #property strict
-#property version "2.13"
+#property version "2.14"
 #property script_show_inputs
-#property description "Create a custom replay chart. SNR is ON by default."
+#property description "Create a custom replay chart with SNR warmup."
 input datetime        ReplayStart         = D'2026.11.17 07:00';
 input int             WarmupBars          = 500;
 input ENUM_TIMEFRAMES WarmupTimeframe      = PERIOD_CURRENT;
 input bool            AlignStartToChartTF = true;
 input string          ReplayPrefix        = "RPL_";
 input bool            EnableReplaySNR     = true; // read by ReplayController_SNR
+input int             SNRMinWarmupWeeks   = 25;   // ensures >= 20 W1 & 60 D1 bars for SNR
 bool EnsureSeries(const string sym,const ENUM_TIMEFRAMES period,const uint timeout_ms=5000)
 {
    datetime t[]; const uint t0=GetTickCount();
@@ -56,7 +57,21 @@ void OnStart()
    const int last_shift=iBarShift(source,wtf,start-1,false), total_bars=Bars(source,wtf);
    if(last_shift<0 || total_bars<=0) { Alert("No ",EnumToString(wtf)," history before the replay start. Load it first."); return; }
    const int first_shift=MathMin(last_shift+WarmupBars-1,total_bars-1);
-   const datetime from=iTime(source,wtf,first_shift);
+   datetime from=iTime(source,wtf,first_shift);
+   if(EnableReplaySNR && SNRMinWarmupWeeks>0)
+   {
+      EnsureSeries(source,PERIOD_W1);
+      EnsureSeries(source,PERIOD_D1);
+      int w_last=iBarShift(source,PERIOD_W1,start-1,false), w_total=Bars(source,PERIOD_W1);
+      if(w_last>=0 && w_total>0)
+      {
+         int w_first=MathMin(w_last+MathMax(20,SNRMinWarmupWeeks)-1,w_total-1);
+         datetime w_from=iTime(source,PERIOD_W1,w_first);
+         if(w_from>0 && w_from<from) from=w_from;
+      }
+      datetime min_snr_from=start-(datetime)MathMax(20,SNRMinWarmupWeeks)*7*86400;
+      if(min_snr_from>0 && min_snr_from<from) from=min_snr_from;
+   }
    if(from<=0 || from>=start) { Alert("Cannot resolve the warmup window. Load more history first."); return; }
    MqlRates history[]; ArraySetAsSeries(history,false); ResetLastError();
    const int n=CopyRates(source,PERIOD_M1,from,start-1,history);
