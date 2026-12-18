@@ -67,11 +67,13 @@ void AsianLiquidityRender()
    datetime tStart=startUTC+offset;
    datetime tEnd=endUTC+offset;
    if(tEnd<=tStart) { AsianLiquidityDelete(); return; }
+   datetime tLimit=(CF_NOW>0 && CF_NOW<tEnd) ? CF_NOW : tEnd-1;
+   if(tLimit<tStart) { AsianLiquidityDelete(); return; }
 
    MqlRates rates[];
    ArraySetAsSeries(rates,false);
-   int got=CopyRates(_Symbol,PERIOD_M15,tStart,tEnd-1,rates);
-   if(got<=0) got=CopyRates(_Symbol,PERIOD_H1,tStart,tEnd-1,rates);
+   int got=CopyRates(_Symbol,PERIOD_M15,tStart,tLimit,rates);
+   if(got<=0) got=CopyRates(_Symbol,PERIOD_H1,tStart,tLimit,rates);
    if(got<=0) { AsianLiquidityDelete(); return; }
 
    double hi=-DBL_MAX, lo=DBL_MAX;

@@ -142,7 +142,7 @@ void AutoZoneBuildClusters(AutoZoneCluster &clusters[])
          double tp=prices[i]; prices[i]=prices[j]; prices[j]=tp;
          datetime to=origins[i]; origins[i]=origins[j]; origins[j]=to;
       }
-   datetime now=TimeCurrent();
+   datetime now=CF_NOW;
    datetime rightEnd=now+PeriodSeconds(PERIOD_H4)*12;
    datetime fallbackStart=now-PeriodSeconds(PERIOD_H4)*6;
    double gap=currentATR*MonitoringClusterATR;
