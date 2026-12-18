@@ -771,7 +771,13 @@ bool CurrentUTC(datetime &utc,int &serverOffset,string &problem)
       serverOffset=(int)MathRound(BrokerUTCOffsetHours*3600.0);
       utc=server-serverOffset; return true;
    }
-   problem="Replay: set historical BrokerUTCOffsetHours for trendline sessions"; return false;
+   datetime live=TimeCurrent(), gmt=TimeGMT();
+   if(live<=0 || gmt<=0) { problem="Replay: set historical BrokerUTCOffsetHours for trendline sessions"; return false; }
+   long delta=(long)live-(long)gmt;
+   long rounded=(long)MathRound((double)delta/900.0)*900;
+   if(rounded < -12*3600 || rounded > 14*3600 || MathAbs((double)(delta-rounded))>120)
+   { problem="Replay: set historical BrokerUTCOffsetHours for trendline sessions"; return false; }
+   serverOffset=(int)rounded; utc=server-serverOffset; return true;
 }
 // Closed interval for price-band matching; trading window is [open, close).
 // Before open preview today; after close and on weekends show no TLs.
