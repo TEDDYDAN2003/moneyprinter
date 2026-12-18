@@ -72,7 +72,6 @@ import {
   STRATEGY_CATALOG,
   STRATEGY_FAMILIES,
 } from "@/lib/strategies";
-import { BacktestStrategyPiePanel } from "@/components/StrategyWinPieChart";
 import { JournalPnlCalendar } from "@/components/JournalPnlCalendar";
 import { PriceReviewChecklist } from "@/components/PriceReviewChecklist";
 import { JournalImageViewer } from "@/components/JournalImageViewer";
@@ -486,7 +485,7 @@ export default function JournalPage() {
   // --- Submit Trade / Backtest Record (+ Upload Staged Screenshots) ---
   const handleSubmitTrade = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (readOnlyChild) return;
+    if (readOnlyChild || (formAccountType === "backtest" && !editingEntry)) return;
     setFormError(null);
 
     const parsedLots = parseFloat(lotSize);
@@ -865,7 +864,7 @@ export default function JournalPage() {
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toUpperCase();
     return enrichedAllEntries.filter(({ entry, metrics }) => {
-      if (!showAllAccountsInTable && entry.accountType !== activeAccount) {
+      if ((isBacktestMode || !showAllAccountsInTable) && entry.accountType !== activeAccount) {
         return false;
       }
       if (selectedDateFilter) {
@@ -895,6 +894,7 @@ export default function JournalPage() {
     enrichedAllEntries,
     showAllAccountsInTable,
     activeAccount,
+    isBacktestMode,
     selectedDateFilter,
     selectedStrategyFilter,
     filter,
@@ -943,12 +943,12 @@ export default function JournalPage() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white">
               {isBacktestMode
-                ? "Strategy Backtesting & Probability Lab"
+                ? "Replay Backtesting"
                 : "Trading Journal & Account Ledger"}
             </h1>
             <p className="mt-1 text-sm text-slate-400">
               {isBacktestMode
-                ? "Record historical backtested setups, attach chart screenshots, tag strategies, and analyze Win vs Loss probability pie charts."
+                ? "Set up a replay and manage your current simulated account."
                 : "Track Real & Demo float, deposits/withdrawals, live account balance, trade executions, and study chart screenshots."}
             </p>
           </div>
@@ -994,7 +994,7 @@ export default function JournalPage() {
               onClick={() => openCreateModal()}
               aria-label={
                 isBacktestMode
-                  ? "Add new backtest record"
+                  ? "Start a new backtest simulation"
                   : "Add new journal record"
               }
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-950 transition active:scale-[0.99] ${
@@ -1105,6 +1105,7 @@ export default function JournalPage() {
               aria-selected={activeAccount === "backtest"}
               onClick={() => {
                 setActiveAccount("backtest");
+                setSelectedDateFilter(null);
                 setSectionTab("trades");
               }}
               className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
@@ -1117,7 +1118,7 @@ export default function JournalPage() {
               <span>Backtesting</span>
               <span className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-[11px] text-cyan-200 tabular-nums">
                 {backtestEntries.length}{" "}
-                {backtestEntries.length === 1 ? "Setup" : "Setups"}
+                {backtestEntries.length === 1 ? "Record" : "Records"}
               </span>
             </button>
           </div>
@@ -1162,98 +1163,8 @@ export default function JournalPage() {
         </div>
       )}
 
-      {/* KPI Strip: Adapts cleanly between Real/Demo Balance vs Backtesting Lab */}
-      {isBacktestMode ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {/* 1. Overall Win Probability */}
-          <div className="rounded-2xl border border-cyan-500/30 bg-gradient-to-b from-cyan-500/[0.07] to-[#0E131B] p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-300">
-                Overall Win Probability
-              </span>
-              <Percent className="h-4 w-4 text-cyan-400" />
-            </div>
-            <p className="mt-2 font-mono text-2xl font-bold text-white tabular-nums">
-              {kpis.winRate !== null ? `${kpis.winRate.toFixed(1)}%` : "—"}
-            </p>
-            <p className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
-              {kpis.closedCount > 0
-                ? `${kpis.wins}W · ${kpis.losses}L (${kpis.lossRate?.toFixed(
-                    1
-                  )}% Loss)`
-                : "Log closed setups to compute"}
-            </p>
-          </div>
-
-          {/* 2. Strategies Tested */}
-          <div className="rounded-2xl border border-slate-800/90 bg-[#0E131B] p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-400">
-                Strategies Backtested
-              </span>
-              <Crosshair className="h-4 w-4 text-cyan-400/80" />
-            </div>
-            <p className="mt-2 font-mono text-2xl font-bold text-white tabular-nums">
-              {kpis.strategyCount}
-            </p>
-            <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums">
-              Across {kpis.totalCount} total backtested setups
-            </p>
-          </div>
-
-          {/* 3. Simulated Net P&L & Profit Factor */}
-          <div className="rounded-2xl border border-slate-800/90 bg-[#0E131B] p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-400">
-                Simulated Net P&amp;L
-              </span>
-              <DollarSign className="h-4 w-4 text-emerald-400/80" />
-            </div>
-            <p
-              className={`mt-2 font-mono text-2xl font-bold tabular-nums ${
-                kpis.closedCount === 0
-                  ? "text-white"
-                  : activeBalance.realizedPnl > 0.004
-                  ? "text-emerald-400"
-                  : activeBalance.realizedPnl < -0.004
-                  ? "text-rose-400"
-                  : "text-slate-200"
-              }`}
-            >
-              {kpis.closedCount > 0
-                ? formatUsd(activeBalance.realizedPnl, true)
-                : "$0.00"}
-            </p>
-            <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums">
-              {kpis.profitFactor !== null
-                ? `Profit Factor: ${
-                    kpis.profitFactor === Infinity
-                      ? "∞"
-                      : kpis.profitFactor.toFixed(2)
-                  }`
-                : "Standard contract sizing"}
-            </p>
-          </div>
-
-          {/* 4. Avg Planned R:R */}
-          <div className="rounded-2xl border border-slate-800/90 bg-[#0E131B] p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-400">
-                Avg Planned R:R
-              </span>
-              <Layers className="h-4 w-4 text-emerald-400/80" />
-            </div>
-            <p className="mt-2 font-mono text-2xl font-bold text-white tabular-nums">
-              {kpis.avgRR !== null ? `1 : ${kpis.avgRR.toFixed(2)}` : "—"}
-            </p>
-            <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums">
-              {kpis.avgRisk !== null
-                ? `Avg Sim Risk: ${formatUsd(kpis.avgRisk)}`
-                : "Derived from SL & TP"}
-            </p>
-          </div>
-        </div>
-      ) : (
+      {/* Real and demo account summaries remain unchanged. */}
+      {!isBacktestMode && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {/* 1. Current Balance (Float + P&L) */}
           <div
@@ -1364,6 +1275,7 @@ export default function JournalPage() {
         </div>
       )}
 
+      {!isBacktestMode && (<>
       <div className="mb-4 rounded-xl border border-cyan-900 bg-cyan-950/20 p-3 text-xs text-cyan-100">
         Drag one record onto another to merge: the closed record is the parent (if both are closed, the drop target is the parent). Same instrument and account required. Use the dropdown for touch or keyboard. Only the parent counts in results. Children retain their original details and return to those details when detached.
         <div onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const id = e.dataTransfer.getData("text/journal-child"); const child = entries.find(x => x.id === id && x.parentEntryId); if (child) void changeGroup(child, null); }} className="mt-2 rounded-lg border border-dashed border-cyan-700 px-3 py-2 text-cyan-300">Drop a child tab here to detach it (or use its Detach button).</div>
@@ -1377,17 +1289,9 @@ export default function JournalPage() {
         onSelectDateFilter={setSelectedDateFilter}
       />
 
-      {/* BACKTESTING WIN PROBABILITY PIE CHARTS PANEL */}
-      {isBacktestMode && (
-        <BacktestStrategyPiePanel
-          backtestEntries={backtestEntries}
-          selectedStrategyFilter={selectedStrategyFilter}
-          onSelectStrategyFilter={setSelectedStrategyFilter}
-          onOpenNewBacktest={() => openCreateModal("backtest")}
-        />
-      )}
+      </>)}
 
-      {isBacktestMode && !modalOpen && <ReplayBacktestPanel strategyId={strategyId} />}
+      {isBacktestMode && !modalOpen && <ReplayBacktestPanel mode="active" strategyId={strategyId} />}
 
       {/* Section Switcher (shown on Real/Demo; Backtesting goes straight to Backtest Setups) */}
       {!isBacktestMode && (
@@ -1566,7 +1470,7 @@ export default function JournalPage() {
                         </p>
                         <p className="text-xs leading-relaxed text-slate-500">
                           {isBacktestMode
-                            ? "Click + New Backtest in the header to log a setup, choose its strategy from your strategy list, and attach chart images."
+                            ? "Your running simulation appears above. Previously saved backtest records remain listed here."
                             : "Use Deposit to record your starting float, and click + New Record in the header to log trades and attach study screenshots."}
                         </p>
                         <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -2075,7 +1979,7 @@ export default function JournalPage() {
                 </h2>
                 <p className="text-xs text-slate-400">
                   {formAccountType === "backtest"
-                    ? "Select the strategy being backtested, enter setup metadata, and attach chart images."
+                    ? editingEntry ? "Edit a previously recorded backtest setup." : "Choose the strategy, replay chart and setup details to start a simulation."
                     : "Log Real or Demo execution details, strategy metadata, and study screenshots."}
                 </p>
               </div>
@@ -2102,8 +2006,20 @@ export default function JournalPage() {
                 </div>
               )}
 
-              {formAccountType === "backtest" && !editingEntry && <ReplayBacktestPanel strategyId={strategyId} />}
-
+              {formAccountType === "backtest" && !editingEntry ? (<>
+                <div className="space-y-3.5 rounded-xl border border-cyan-500/25 bg-[#080B10] p-4">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-cyan-300" htmlFor="replay-strategy">Backtested strategy</label>
+                  <select id="replay-strategy" value={strategyId} onChange={e=>setStrategyId(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-[#0D121A] px-3.5 py-2.5 text-xs sm:text-sm font-medium text-white focus:border-cyan-500 focus:outline-none">
+                    {STRATEGY_FAMILIES.map(family=><optgroup key={family} label={family}>{STRATEGY_CATALOG.filter(item=>item.family===family).map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</optgroup>)}
+                  </select>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div><span className="block font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-400">Chart timeframe</span><div className="mt-1.5 flex flex-wrap gap-1">{BACKTEST_TIMEFRAMES.map(tf=><button key={tf} type="button" aria-pressed={timeframe===tf} onClick={()=>setTimeframe(tf)} className={`rounded-md border px-2 py-1 font-mono text-[10px] transition ${timeframe===tf ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-300 font-bold" : "border-slate-800 bg-[#0D121A] text-slate-400 hover:text-slate-200"}`}>{tf}</button>)}</div></div>
+                    <label className="block font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-400" htmlFor="replay-session">Trading session<select id="replay-session" value={sessionName} onChange={e=>setSessionName(e.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-800 bg-[#0D121A] px-3 py-1.5 font-mono text-xs text-slate-200 focus:border-cyan-500 focus:outline-none"><option value="">— Optional —</option>{BACKTEST_SESSIONS.map(sess=><option key={sess} value={sess}>{sess}</option>)}</select></label>
+                  </div>
+                  <p className="text-[11px] text-slate-500">Timeframe and session are setup labels; change the actual chart timeframe in MT5.</p>
+                </div>
+                <ReplayBacktestPanel mode="setup" strategyId={strategyId} timeframe={timeframe} sessionName={sessionName} onStarted={()=>{setActiveAccount("backtest");setSelectedDateFilter(null);setSectionTab("trades");closeModal();}} />
+              </>) : (<>
               {/* Row 0: Record Mode (Real | Demo | Backtesting) */}
               <div>
                 <span className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
@@ -2735,6 +2651,7 @@ export default function JournalPage() {
                 </div>
               </div>
 
+              </>)}
               </fieldset>
               {/* Modal Footer */}
               <div className="flex items-center justify-end gap-3 border-t border-slate-800/80 pt-4">
@@ -2746,7 +2663,7 @@ export default function JournalPage() {
                 >
                   Cancel
                 </button>
-                {!readOnlyChild && <button
+                {!readOnlyChild && (formAccountType !== "backtest" || !!editingEntry) && <button
                   type="submit"
                   disabled={submitting}
                   className={`inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-bold text-slate-950 transition disabled:opacity-60 ${

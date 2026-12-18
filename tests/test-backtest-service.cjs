@@ -7,11 +7,12 @@ const r={stream,sequence:0,streamOk:true,version:1,type:'replay-discovery',chart
 const write=()=>fs.writeFileSync(heart,JSON.stringify(r));
 (async()=>{try {
  write();const s=createBacktestService({folder,stateDir});await s.poll();assert.equal(s.list().replays.length,1);
- await s.start({replayId:'replay_1_123',asset:'XAUUSD',strategy:'SNR',balance:1000});assert.equal(s.list().session.balance,1000);
+ await assert.rejects(s.start({replayId:'replay_1_123',asset:'XAUUSD',strategy:'SNR',timeframe:42,balance:1000}),/Invalid timeframe/);
+ await s.start({replayId:'replay_1_123',asset:'XAUUSD',strategy:'SNR',timeframe:'15M',sessionName:'New York Session',balance:1000});assert.equal(s.list().session.balance,1000);assert.equal(s.list().session.timeframe,'15M');assert.equal(s.list().session.sessionName,'New York Session');
  await s.action({action:'place',order:{side:'BUY',type:'MARKET',volume:.1,sl:99,tp:101},expectedCursor:1000,expectedSequence:0});
  fs.writeFileSync(log,'1;B;1060;100;101.5;98.5;100\n');r.sequence=1;r.cursor=1060;r.bid=100;write();await s.poll();
  assert.equal(s.list().error,'');assert.equal(s.list().session.orders[0].reason,'SL');
- const restored=createBacktestService({folder,stateDir});await restored.poll();assert.equal(restored.list().session.orders[0].reason,'SL');
+ const restored=createBacktestService({folder,stateDir});await restored.poll();assert.equal(restored.list().session.orders[0].reason,'SL');assert.equal(restored.list().session.timeframe,'15M');assert.equal(restored.list().session.sessionName,'New York Session');
  fs.appendFileSync(log,'2;R;1000;0;0;0;0\n');r.sequence=2;r.cursor=1000;write();await restored.poll();
  assert.equal(restored.list().error,'');assert.equal(restored.list().session.orders[0].status,'OPEN');assert.equal(restored.list().session.balance,1000);
  await assert.rejects(restored.action({action:'close',id:restored.list().session.orders[0].id,expectedCursor:1060,expectedSequence:1}),/moved/);

@@ -1,0 +1,27 @@
+'use strict';
+// Source-level UI wiring checks; these are not browser interaction tests.
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const page=fs.readFileSync('src/app/admin/journal/page.tsx','utf8');
+const panel=fs.readFileSync('src/components/ReplayBacktestPanel.tsx','utf8');
+assert(!page.includes('<BacktestStrategyPiePanel'));
+assert(!page.includes('Overall Win Probability'));
+const summaries=page.indexOf('{!isBacktestMode && (',page.indexOf('Real and demo account summaries'));
+const merge=page.indexOf('{!isBacktestMode && (<>',summaries);
+const calendar=page.indexOf('<JournalPnlCalendar',merge);
+const calendarEnd=page.indexOf('</>)}',calendar);
+assert(summaries>=0 && merge>summaries && calendar>merge && calendarEnd>calendar);
+assert(page.includes('<ReplayBacktestPanel mode="active"'));
+const setup=page.indexOf('formAccountType === "backtest" && !editingEntry ? (<>');
+const setupPanel=page.indexOf('<ReplayBacktestPanel mode="setup"',setup);
+const otherMode=page.indexOf('</>) : (<>',setupPanel);
+const oldFields=page.indexOf('Record Mode (Real, Demo, or Backtesting)',otherMode);
+assert(setup>=0 && setupPanel>setup && otherMode>setupPanel && oldFields>otherMode);
+assert(page.includes('(isBacktestMode || !showAllAccountsInTable) && entry.accountType !== activeAccount'));
+assert(page.includes('(formAccountType === "backtest" && !editingEntry)) return;'));
+assert(page.includes('setActiveAccount("backtest");setSelectedDateFilter(null);setSectionTab("trades");closeModal();'));
+assert(panel.includes("mode==='active' && !session"));
+assert(panel.includes("mode==='setup' && session"));
+assert(panel.includes("if(data.action==='start')onStarted?.()"));
+assert(panel.includes('strategy:strategyId,timeframe,sessionName'));
+assert(panel.includes('session.timeframe') && panel.includes('session.sessionName'));
+console.log('PASS: backtest-only setup and active-view wiring; legacy account and record paths retained (source checks only)');

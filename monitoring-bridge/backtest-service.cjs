@@ -100,10 +100,12 @@ function createBacktestService(options={}) {
     const patterns={XAUUSD:/^XAUUSD/i,US30:/^US30/i,USTEC100:/^(USTEC100|USTEC|NAS100|US100)/i};
     if(!patterns[input.asset].test(r.source)) fail('Selected replay symbol does not match the asset');
     if(typeof input.strategy!=='string' || !input.strategy.trim() || input.strategy.length>120) fail('Choose a strategy');
+    for(const key of ['timeframe','sessionName'])
+      if(input[key]!==undefined && (typeof input[key]!=='string' || input[key].length>80)) fail(`Invalid ${key}`);
     const spread=input.spread===undefined?defaultSpread(input.asset):input.spread;
     const config={symbol:r.source,tickValueCurrency:'USD',balance:input.balance,tickSize:r.tickSize,tickValue:r.tickValue,volumeMin:r.volumeMin,volumeMax:r.volumeMax,volumeStep:r.volumeStep,spread,startTime:r.cursor,startBid:r.bid};
     const sim=createBacktest(config);const buf=logBuffer(r),offset=findOffset(r,buf);
-    save({version:1,id:randomUUID(),chartId:r.chartId,replaySymbol:r.replaySymbol,stream:r.stream,replayId:r.id,sequence:r.sequence,offset,config,asset:input.asset,strategy:input.strategy,createdAt:Date.now()},sim);error='';return list();
+    save({version:1,id:randomUUID(),chartId:r.chartId,replaySymbol:r.replaySymbol,stream:r.stream,replayId:r.id,sequence:r.sequence,offset,config,asset:input.asset,strategy:input.strategy,timeframe:input.timeframe||'',sessionName:input.sessionName||'',createdAt:Date.now()},sim);error='';return list();
   }
   async function action(input) {
     if(!saved || !engine) fail('No simulation is active');
@@ -130,7 +132,7 @@ function createBacktestService(options={}) {
     fs.writeFileSync(target,JSON.stringify({...saved,finishedAt:Date.now()}),{mode:0o600,flag:'wx'});
     fs.unlinkSync(stateFile);saved=null;engine=null;error='';
   }
-  function list() {return {replays:discovery.list(),session:saved&&engine?{asset:saved.asset,strategy:saved.strategy,stream:saved.stream,sequence:saved.sequence,...engine.summary()}:null,error};}
+  function list() {return {replays:discovery.list(),session:saved&&engine?{asset:saved.asset,strategy:saved.strategy,timeframe:saved.timeframe||'',sessionName:saved.sessionName||'',stream:saved.stream,sequence:saved.sequence,...engine.summary()}:null,error};}
   return {poll,start,action,end,list};
 }
 module.exports={createBacktestService};

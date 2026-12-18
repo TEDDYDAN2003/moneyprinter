@@ -1,15 +1,17 @@
 "use client";
 import React,{useEffect,useRef,useState} from "react";
+import { formatStrategyLabel } from "@/lib/strategies";
 
 type Replay={id:string;source:string;replaySymbol:string;cursor:number;bid:number;playing:boolean;snrEnabled:boolean;sequence:number;stream:string;streamOk:boolean;accountCurrency:string};
 type Order={id:string;side:'BUY'|'SELL';type:'MARKET'|'LIMIT'|'STOP';volume:number;status:string;entry:number|null;price:number;sl:number|null;tp:number|null;exit?:number;pnl?:number;reason?:string};
-type Session={asset:string;strategy:string;stream:string;sequence:number;time:number;bid:number;balance:number;equity:number;floating:number;config:{spread:number;symbol:string};orders:Order[]};
+type Session={asset:string;strategy:string;timeframe?:string;sessionName?:string;stream:string;sequence:number;time:number;bid:number;balance:number;equity:number;floating:number;config:{spread:number;symbol:string};orders:Order[]};
 type View={replays:Replay[];session:Session|null;error:string};
 const defaults={XAUUSD:.3,US30:2,USTEC100:2};
 const field="w-full rounded-lg border border-slate-700 bg-[#080d14] px-2 py-2 text-xs text-white";
 const button="rounded-lg border border-slate-600 px-3 py-2 text-xs font-semibold text-slate-100 hover:border-cyan-400 disabled:cursor-not-allowed disabled:opacity-40";
 const money=(n:number)=>Number.isFinite(n)?n.toFixed(2):"—";
-export function ReplayBacktestPanel({strategyId}:{strategyId:string}) {
+type Props={mode:'setup'|'active';strategyId:string;timeframe?:string;sessionName?:string;onStarted?:()=>void};
+export function ReplayBacktestPanel({mode,strategyId,timeframe='',sessionName='',onStarted}:Props) {
  const [view,setView]=useState<View|null>(null),[issue,setIssue]=useState(''),[busy,setBusy]=useState(false);
  const [replayId,setReplayId]=useState(''),[asset,setAsset]=useState<keyof typeof defaults>('XAUUSD'),[balance,setBalance]=useState('1000'),[spread,setSpread]=useState('0.3');
  const [side,setSide]=useState<'BUY'|'SELL'>('BUY'),[type,setType]=useState<'MARKET'|'LIMIT'|'STOP'>('MARKET'),[volume,setVolume]=useState('0.01');
@@ -26,7 +28,7 @@ export function ReplayBacktestPanel({strategyId}:{strategyId:string}) {
  async function send(data:Record<string,unknown>) {
   if(working.current)return;generation.current++;working.current=true;setBusy(true);setIssue('');
   try {const r=await fetch('/api/local-backtest',{method:'POST',cache:'no-store',headers:{'content-type':'application/json','x-mp-monitor':'same-origin'},body:JSON.stringify(data)});
-   const x=await r.json();if(!r.ok)throw new Error(x.error||'Simulation request failed');setView(x);
+   const x=await r.json();if(!r.ok)throw new Error(x.error||'Simulation request failed');setView(x);if(data.action==='start')onStarted?.();
   }catch(e){setIssue(e instanceof Error?e.message:'Simulation request failed');}finally{working.current=false;setBusy(false);}
  }
  const session=view?.session, replay=session?view?.replays.find(x=>x.stream===session.stream):view?.replays.find(x=>x.id===replayId);
@@ -36,8 +38,8 @@ export function ReplayBacktestPanel({strategyId}:{strategyId:string}) {
   <div><h3 className="text-sm font-bold text-cyan-200">MT5 replay simulation <span className="text-[10px] text-amber-300">EXPERIMENTAL</span></h3>
   <p className="mt-1 text-xs text-slate-400">Simulated orders only; no real MT5 trades. Pause replay to submit or close orders. M1 fills are conservative estimates, not historical ticks.</p></div>
   {(issue||view?.error) && <p role="alert" className="rounded-lg border border-amber-700/60 p-2 text-xs text-amber-200">{issue||view?.error}</p>}
-  {!session ? <div className="space-y-3">
-    <label className="block text-xs text-slate-300">Active replay chart<select className={field} value={replayId} onChange={e=>setReplayId(e.target.value)}><option value="">Select a paused replay chart</option>{view?.replays.map(r=><option key={r.id} value={r.id}>{r.source} · {r.replaySymbol} · {r.playing?'playing':'paused'}</option>)}</select></label>
+  {!view ? <p className="text-xs text-slate-400">{issue ? "Replay status is unavailable." : "Checking replay status…"}</p> : mode==='active' && !session ? <p className="text-xs text-slate-400">No simulation is running. Select <strong>New Backtest</strong> to choose a replay chart and start one.</p> : mode==='setup' && session ? <p className="text-xs text-amber-300">A simulation is already running. Close this window to manage it on the Backtesting page, or end it there before starting another.</p> : !session ? <div className="space-y-3">
+    <label className="block text-xs text-slate-300">Active replay chart<select className={field} value={replayId} onChange={e=>{const id=e.target.value;setReplayId(id);const chosen=view?.replays.find(x=>x.id===id);const name=chosen?.source.toUpperCase()||'';const inferred=name.startsWith('XAUUSD')?'XAUUSD':name.startsWith('US30')?'US30':/^(USTEC100|USTEC|NAS100|US100)/.test(name)?'USTEC100':null;if(inferred){setAsset(inferred);setSpread(String(defaults[inferred]));}}}><option value="">Select a paused replay chart</option>{view?.replays.map(r=><option key={r.id} value={r.id}>{r.source} · {r.replaySymbol} · {r.playing?'playing':'paused'}</option>)}</select></label>
     {replay && replay.accountCurrency!=='USD' && <p className="text-xs text-amber-300">The source account currency must be USD to use its tick value without an exchange-rate guess.</p>}
     {replay && !replay.snrEnabled && <p className="text-xs text-amber-300">Replay SNR is off on this chart. Enable it in the controller to see signal overlays.</p>}
     {!view?.replays.length && <p className="text-xs text-slate-400">No active replay detected. Attach the updated replay controller and keep the local monitor running.</p>}
@@ -46,10 +48,11 @@ export function ReplayBacktestPanel({strategyId}:{strategyId:string}) {
       <label className="text-xs text-slate-300">Starting balance (USD)<input className={field} type="number" min="0.01" step="any" value={balance} onChange={e=>setBalance(e.target.value)}/></label>
       <label className="text-xs text-slate-300">Fixed spread (price units)<input className={field} type="number" min="0" step="any" value={spread} onChange={e=>setSpread(e.target.value)}/></label>
     </div>
-    <p className="text-xs text-slate-400">Spread is an editable estimate, not historical broker spread. Strategy: {strategyId||'select one above'}. USD tick specifications are required.</p>
-    <button type="button" className={button} disabled={busy||!replay||replay.playing||!replay.streamOk||replay.accountCurrency!=='USD'||!strategyId} onClick={()=>send({action:'start',replayId,asset,strategy:strategyId,balance:Number(balance),spread:Number(spread)})}>Start simulated account</button>
+    <p className="text-xs text-slate-400">Spread is an editable estimate, not historical broker spread. Strategy: {formatStrategyLabel(strategyId)}. USD tick specifications are required.</p>
+    <button type="button" className={button} disabled={busy||!replay||replay.playing||!replay.streamOk||replay.accountCurrency!=='USD'||!strategyId} onClick={()=>send({action:'start',replayId,asset,strategy:strategyId,timeframe,sessionName,balance:Number(balance),spread:Number(spread)})}>Start simulated account</button>
   </div> : <div className="space-y-3">
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{[['Balance',money(session.balance)],['Equity',money(session.equity)],['Floating',money(session.floating)],['Bid',String(session.bid)]].map(([k,v])=><div key={k} className="rounded-lg bg-slate-900 p-2"><div className="text-[10px] text-slate-400">{k}</div><div className="font-mono text-sm text-white">{v}</div></div>)}</div>
+    <p className="text-xs text-slate-300">Strategy: {formatStrategyLabel(session.strategy)}{session.timeframe ? ` · ${session.timeframe}` : ''}{session.sessionName ? ` · ${session.sessionName}` : ''}</p>
     <p className="text-xs text-slate-400">{session.asset} · {session.config.symbol} · {replay?(replay.playing?'PLAYING':'PAUSED'):'OFFLINE'} · cursor {new Date(session.time*1000).toISOString().slice(0,16).replace('T',' ')} broker time · spread {session.config.spread}</p>
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
       <label className="text-xs text-slate-300">Side<select className={field} value={side} onChange={e=>setSide(e.target.value as typeof side)}><option>BUY</option><option>SELL</option></select></label>
