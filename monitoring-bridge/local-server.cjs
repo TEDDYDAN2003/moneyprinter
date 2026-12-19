@@ -47,7 +47,8 @@ app.prepare().then(() => {
         try {
           const v=JSON.parse(body);let result;
           if(v.action==='start') result=await backtest.start(v);
-          else if(v.action==='end') {backtest.end();result=backtest.list();}
+          else if(v.action==='end') result=await backtest.end();
+          else if(v.action==='configure') result=backtest.configure(v);
           else result=await backtest.action(v);
           res.writeHead(200);res.end(JSON.stringify(result));
         } catch(e) {res.writeHead(400);res.end(JSON.stringify({error:e.message||'Simulation request failed'}));}

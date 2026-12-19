@@ -40,7 +40,7 @@ function send(seq,act,key,side,vol,sl,tp,overrides={}) {
  r.playing=false;heartbeat();await s.poll();send(9,'DELETE','L1','BUY',0,100.7,110);await s.poll();assert.equal(status()[8],'OK');assert.equal(s.list().session.balance,1000);assert.equal(s.list().session.orders[0].pnl,0);
  // Rewind restores state as of the old bar; later actions disappear.
  fs.appendFileSync(log,'2;R;1000;0;0;0;0\n');r.sequence=2;r.cursor=1000;r.bid=100;heartbeat();await s.poll();assert.equal(s.list().session.orders[0].status,'OPEN');assert.equal(s.list().session.orders[0].sl,99);assert.equal(s.list().session.balance,1000);
- s.end();await s.poll();assert.equal(s.list().session,null); // old CREATEs cannot re-open
+ await s.end();await s.poll();assert.equal(s.list().session,null); // old CREATEs cannot re-open
  s=createBacktestService({folder,stateDir});await s.poll();assert.equal(s.list().session,null);assert.equal(status()[7],'9');
  send(10,'CREATE','L10','BUY',.1,99,110,{stamp:1});await s.poll();assert.equal(status()[8],'ERROR');assert.equal(s.list().session,null);
  // Unsupported assets must never silently become XAUUSD.
@@ -65,7 +65,7 @@ function send(seq,act,key,side,vol,sl,tp,overrides={}) {
  // Corrupted durable acknowledgements fail closed; old trades cannot replay.
  fs.writeFileSync(path.join(d2,'chart-456.json'),'{bad');await b.poll();assert.equal(st2()[6],'0');assert.equal(st2()[8],'ERROR');
  const mq=fs.readFileSync(path.join(__dirname,'../replay-backtest/Indicators/LongShortTool.mq5'),'utf8');
- assert.match(mq,/IntegerToString\(g_stamp\)\+"\\r\\n"/);assert.match(mq,/ArchiveTool\(idx\)/);assert.match(mq,/RestoreArchived\(p\[1\]\)/);assert.match(mq,/g_pending=v/);assert.match(mq,/SyncAll\(true\)/);
+ assert.match(mq,/IntegerToString\(g_stamp\)\+"\\r\\n"/);assert.match(mq,/FILE_BIN\|FILE_ANSI\|FILE_COMMON\|FILE_SHARE_READ/);assert.match(mq,/ArchiveTool\(idx\)/);assert.match(mq,/RestoreArchived\(p\[1\]\)/);assert.match(mq,/g_pending=v/);assert.match(mq,/SyncAll\(true\)/);
  assert.doesNotMatch(mq,/\bFileTruncate\s*\(/);assert.match(mq,/FileMove\(tmp,FILE_COMMON,g_cmdFile,FILE_COMMON\|FILE_REWRITE\)/);
  assert.doesNotMatch(mq,/\b(?:OrderSend|OrderSendAsync|CTrade)\s*\(/);
  console.log('PASS: chart protocol create, acknowledgements, reload, stale and partial commands, catch-up, chart/browser SL edits, deletion, rewind, stop fill, balance and unsupported asset');

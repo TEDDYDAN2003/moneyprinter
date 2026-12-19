@@ -20,7 +20,8 @@ const write=()=>fs.writeFileSync(heart,JSON.stringify(r));
  r.playing=false;r.stream='stream_1_123_101_51';r.sequence=0;write();await restored.poll();
  assert.equal(restored.list().error,'');assert.equal(restored.list().session.stream,r.stream);
  const newLog=path.join(folder,r.stream+'.csv');r.sequence=1;write();fs.writeFileSync(newLog,'2;B;1060;100;101;99;100\n');await restored.poll();assert.match(restored.list().error,/invalid or missing/);
- restored.end();assert.equal(restored.list().session,null);
+ await restored.end();assert.equal(restored.list().session,null);
+ assert.equal(restored.list().archivedSessions[0].closeQuoteSource,'last-synchronized');assert.equal(restored.list().archivedSessions[0].orders[0].reason,'SESSION_END');
  // Large replay batches are consumed in bounded chunks; actions stay paused
  // until the simulated state has caught up with the acknowledged cursor.
  const folder2=path.join(root,'replay2'),state2=path.join(root,'state2');fs.mkdirSync(folder2);

@@ -131,16 +131,17 @@ void ApplyTool(int i)
    SetT(b+"SL",0,t.t1); SetT(b+"SL",1,t.t2); SetP(b+"SL",0,t.entry); SetP(b+"SL",1,t.sl);
    SetT(b+"LN",0,tl); SetT(b+"LN",1,tr); SetP(b+"LN",0,t.entry); SetP(b+"LN",1,t.entry);
    double tpd=t.is_long?t.tp-t.entry:t.entry-t.tp,sld=t.is_long?t.entry-t.sl:t.sl-t.entry;
-   double pip=PipSize(),lots=(g_isReplay && t.simLots>0)?t.simLots:CalcLots(MathAbs(sld)),reward=Money(tpd,lots),risk=Money(MathAbs(sld),lots),rr=sld>0?tpd/sld:0;
+   double pip=PipSize(),lots=(g_isReplay && t.simLots>0)?t.simLots:CalcLots(MathAbs(sld)),reward=Money(tpd,lots),risk=Money(g_isReplay?sld:MathAbs(sld),lots),rr=sld>0?tpd/sld:0;
    double pct_tp=t.entry>0?tpd/t.entry*100.0:0,pct_sl=t.entry>0?sld/t.entry*100.0:0;
    string cur=g_isReplay?"USD":AccountInfoString(ACCOUNT_CURRENCY);
    string tpt=StringFormat("TARGET %s  |  %+.1f pips (%+.0f pts)  |  %+.2f%%",DoubleToString(t.tp,_Digits),tpd/pip,tpd/_Point,pct_tp);
    if(lots>0) tpt+=StringFormat("  |  %+.2f %s",reward,cur);
    string slt=StringFormat("STOP %s  |  %+.1f pips (%+.0f pts)  |  %+.2f%%",DoubleToString(t.sl,_Digits),-sld/pip,-sld/_Point,-pct_sl);
    if(lots>0) slt+=StringFormat("  |  %+.2f %s",-risk,cur);
+   if(g_isReplay && t.simStatus=="OPEN" && t.slActive && MathAbs(sld)<=_Point*0.5) slt="STOP BREAK EVEN "+DoubleToString(t.sl,_Digits);
    if(g_isReplay && t.simStatus=="OPEN" && !t.slActive) slt="STOP OFF (drag edge to enable)";
    if(g_isReplay && t.simStatus=="OPEN" && !t.tpActive) tpt="TARGET OFF (drag edge to enable)";
-   string ent=StringFormat("%s %s  |  R:R %.2f",t.is_long?"LONG":"SHORT",DoubleToString(t.entry,_Digits),rr);
+   string ent=(g_isReplay && t.simStatus=="OPEN" && sld<=_Point*0.5) ? StringFormat("%s %s  |  R:R n/a",t.is_long?"LONG":"SHORT",DoubleToString(t.entry,_Digits)) : StringFormat("%s %s  |  R:R %.2f",t.is_long?"LONG":"SHORT",DoubleToString(t.entry,_Digits),rr);
    if(lots>0) ent+=StringFormat("  |  %.2f lots",lots);
    if(g_isReplay && t.simStatus=="CLOSED") ent+=StringFormat("  |  %s %+.2f",t.simReason,t.simPnl);
    else if(g_isReplay && t.simStatus!="") ent+="  |  "+t.simStatus;
@@ -218,7 +219,7 @@ bool StageCommandFile(const string &line)
       }
       FileClose(empty);
    }
-   int f=FileOpen(tmp,FILE_READ|FILE_WRITE|FILE_BIN|FILE_COMMON|FILE_SHARE_READ,0,CP_UTF8);
+   int f=FileOpen(tmp,FILE_READ|FILE_WRITE|FILE_BIN|FILE_ANSI|FILE_COMMON|FILE_SHARE_READ,0,CP_UTF8);
    if(f==INVALID_HANDLE) {
       int err=GetLastError(); RemoveCommandStage(tmp);
       Print("LongShortTool: cannot open command staging file ",err); return false;
@@ -410,10 +411,17 @@ int OnInit()
 void OnTimer() { ReplayReadState(); if(g_isReplay) ClearStep(); }
 void OnDeinit(const int reason)
 {
+   // Explicit indicator removal is a durable neutral-close request. Do not send
+   // this on timeframe/input changes, recompile, terminal shutdown or reattach.
+   if(reason==REASON_REMOVE && g_isReplay && (g_simActive || g_pendingAction=="CREATE" || g_token!="NONE")) {
+      FolderCreate("MoneyPrinterReplay",FILE_COMMON);
+      long seq=g_cmdSeq+1;
+      string line=IntegerToString(seq)+";REMOVE;L0;BUY;0;0;0;"+g_stream+";"+IntegerToString(g_replaySeq)+";"+IntegerToString(g_cursor)+";"+g_token+";"+IntegerToString(g_stamp)+"\r\n";
+      if(!StageCommandFile(line)) Print("LongShortTool: indicator removal could not be recorded; check simulated open trades in the journal.");
+   }
    if(g_isReplay) EventKillTimer(); ChartSetInteger(0,CHART_EVENT_MOUSE_MOVE,prev_mouse_evt);
    ObjectDelete(0,BTN_LONG); ObjectDelete(0,BTN_SHORT); ObjectDelete(0,BTN_CLEAR); ObjectDelete(0,LBL_RPL);
-   // On replay leave drawings in place when removing the indicator; silently
-   // deleting graphics here would orphan live simulated positions.
+   // Preserve replay drawings; the durable REMOVE command closes linked trades.
    if(reason==REASON_REMOVE && !g_isReplay) ObjectsDeleteAll(0,PFX);
    ChartRedraw(0);
 }

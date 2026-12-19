@@ -170,22 +170,22 @@ function createBacktest(config, saved=null) {
     }
     t.sl=sl; t.tp=tp; record(); return copy(t);
   }
-  function discard(id) {
+  function discard(id, reason='DELETED') {
     const t=state.orders.find(x=>x.id===id); if(!t || (t.status!=='OPEN' && t.status!=='PENDING')) return null;
     if(t.status==='PENDING') { t.status='CANCELLED'; t.cancelledAt=state.time; record(); return copy(t); }
     t.exit=t.side==='BUY'?state.bid:state.bid+state.config.spread;
-    t.pnl=0; t.closedAt=state.time; t.reason='DELETED'; t.status='CLOSED';
+    t.pnl=0; t.closedAt=state.time; t.reason=reason; t.status='CLOSED';
     record(); return copy(t);
   }
-  function close(id) {
+  function close(id, reason='MANUAL') {
     const t=state.orders.find(x=>x.id===id); if(!t || t.status!=='OPEN') fail('Open position not found');
     t.exit=t.side==='BUY'?state.bid:state.bid+state.config.spread;
-    t.pnl=closeProfit(state.config,t,t.exit); t.closedAt=state.time; t.reason='MANUAL'; t.status='CLOSED';
+    t.pnl=closeProfit(state.config,t,t.exit); t.closedAt=state.time; t.reason=reason; t.status='CLOSED';
     state.balance+=t.pnl;record();return copy(t);
   }
-  function cancel(id) {
+  function cancel(id, reason='MANUAL') {
     const t=state.orders.find(x=>x.id===id); if(!t || t.status!=='PENDING') fail('Pending order not found');
-    t.status='CANCELLED'; t.cancelledAt=state.time; record();return copy(t);
+    t.status='CANCELLED'; t.cancelledAt=state.time; t.reason=reason; record();return copy(t);
   }
   function bar(b) {
     if(!b || !Number.isSafeInteger(b.time) || b.time<=state.time) fail('Replay bar must move forwards');

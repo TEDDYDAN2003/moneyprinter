@@ -10,7 +10,8 @@ function createBacktestService(options={}) {
   const discovery=options.discovery || createReplayDiscovery(options);
   const stateDir=options.stateDir || process.env.MP_BACKTEST_STATE_DIR || (process.env.LOCALAPPDATA?path.join(process.env.LOCALAPPDATA,'MoneyPrinter','Backtest'):path.join(os.homedir(),'.moneyprinter-backtest'));
   const stateFile=path.join(stateDir,'session.json');
-  let saved=null,engine=null,error='';
+  let saved=null,engine=null,error='',ending=false;
+  const archiveCache=new Map();
   const fail=m=>{throw new Error(m)};
   try {
     if(fs.existsSync(stateFile)) {
@@ -134,8 +135,17 @@ function createBacktestService(options={}) {
       let result='OK',message='';
       try {
         if(seq!==ack.seq+1) throw new Error('Chart command sequence gap; reconnect indicator');
-        if(p.length!==12 || !['CREATE','MODIFY','DELETE'].includes(p[1]) || !/^[LS]\d+$/.test(p[2]) || !['BUY','SELL'].includes(p[3])) throw new Error('Invalid or obsolete chart command; update the indicator');
+        if(p.length!==12 || !['CREATE','MODIFY','DELETE','REMOVE'].includes(p[1]) || !/^[LS]\d+$/.test(p[2]) || !['BUY','SELL'].includes(p[3])) throw new Error('Invalid or obsolete chart command; update the indicator');
         const [,,key,side,volText,slText,tpText,stream,sequence,cursor,token,stamp]=p;
+        if(p[1]==='REMOVE') {
+          // Removal only neutral-closes this chart's own drawings. It remains
+          // valid while playing/offline, but must be fenced to its session.
+          if(!saved || saved.chartId!==r.chartId || (token!==saved.id && !(token==='NONE' && saved.autoStartCmdSeq===seq-1))) throw new Error('Indicator removal belongs to another simulation');
+          const trial=createBacktest(saved.config,engine.checkpoint()),prefix=`${r.chartId}:`;
+          for(const o of trial.summary().orders) if(o.externalId && o.externalId.startsWith(prefix) && (o.status==='OPEN'||o.status==='PENDING')) trial.discard(o.id,'INDICATOR_REMOVED');
+          save({...saved,lstSeq:seq,lstResult:'OK',lstMessage:''},trial);
+          ack={seq,result:'OK',message:''};putLedger(r,ack);continue;
+        }
         if(!Number.isSafeInteger(Number(stamp)) || Math.abs(Math.floor(Date.now()/1000)-Number(stamp))>8) throw new Error('Chart status expired; wait for the bridge and retry');
         if(!synced(r)) throw new Error('Pause replay and wait for synchronization');
         if(stream!==r.stream || Number(sequence)!==r.sequence || Number(cursor)!==r.cursor || token!==(saved?saved.id:'NONE')) throw new Error('Replay or session changed; retry on the current chart');
@@ -148,7 +158,7 @@ function createBacktestService(options={}) {
           const sim=createBacktest(config),offset=findOffset(r,logBuffer(r));
           // Do not persist a session until its first order has passed validation.
           sim.place({side,type:'MARKET',volume:vol,sl:sl||null,tp:tp||null,externalId:`${r.chartId}:${key}`});
-          save({version:1,id:randomUUID(),chartId:r.chartId,replaySymbol:r.replaySymbol,stream:r.stream,replayId:r.id,sequence:r.sequence,offset,config,asset,strategy:'manual_chart_tool',timeframe:'',sessionName:'',lstSeq:seq,lstResult:'OK',lstMessage:'',createdAt:Date.now()},sim);
+          save({version:1,id:randomUUID(),chartId:r.chartId,replaySymbol:r.replaySymbol,stream:r.stream,replayId:r.id,sequence:r.sequence,offset,config,asset,strategy:'manual_chart_tool',timeframe:'',sessionName:'',autoStartCmdSeq:seq,lstSeq:seq,lstResult:'OK',lstMessage:'',createdAt:Date.now()},sim);
         } else {
           const trial=createBacktest(saved.config,engine.checkpoint()),extId=`${r.chartId}:${key}`;
           const ord=trial.summary().orders.find(o=>o.externalId===extId && (o.status==='OPEN'||o.status==='PENDING'));
@@ -185,7 +195,11 @@ function createBacktestService(options={}) {
         catch {error='Could not save replay reconnection; simulation is paused.';return;}
       }
     }
-    if(!r) {error='Replay controller offline; simulation is paused.';return;}
+    if(!r) {
+      error='Replay controller offline; showing the last synchronized quote.';
+      if(saved.chartId) processToolCommands({chartId:saved.chartId,stream:saved.stream,sequence:-1,cursor:-1,playing:true,streamOk:false,source:saved.config.symbol});
+      return;
+    }
     if(!r.streamOk) {error='Replay event journal failed; simulation is paused.';return;}
     if(r.sequence<saved.sequence) {error='Replay event log was reset; start a new simulation.';return;}
     try {
@@ -211,7 +225,9 @@ function createBacktestService(options={}) {
     }
   }
   async function start(input) {
-    await discovery.tick();if(error && !saved) fail(error);
+    if(ending) fail('Session is already ending');
+    await discovery.tick();
+    if(ending) fail('Session is already ending');if(error && !saved) fail(error);
     if(saved) fail('End the current simulation before starting another');
     const r=discovery.list().find(v=>v.id===input.replayId);
     if(!r || !r.streamOk || r.playing) fail('Choose an active, paused replay chart');
@@ -228,8 +244,10 @@ function createBacktestService(options={}) {
     save({version:1,id:randomUUID(),chartId:r.chartId,replaySymbol:r.replaySymbol,stream:r.stream,replayId:r.id,sequence:r.sequence,offset,config,asset:input.asset,strategy:input.strategy,timeframe:input.timeframe||'',sessionName:input.sessionName||'',createdAt:Date.now()},sim);error='';writeToolState(r,sim);return list();
   }
   async function action(input) {
+    if(ending) fail('Session is already ending');
     if(!saved || !engine) fail('No simulation is active');
     await poll();
+    if(ending) fail('Session is already ending');
     const r=currentReplay();
     if(error || !r || r.playing) fail(error || 'Pause replay before submitting a simulated action');
     // Browser confirms the exact sampled replay cursor to avoid executing on an
@@ -243,21 +261,69 @@ function createBacktestService(options={}) {
     else fail('Invalid simulation action');
     save(saved,trial);writeToolState(r, trial);return list();
   }
-  function end() {
-    if(!saved) return;
-    // Archive before clearing; simulated trades do not alter real journal records.
+  function configure(input) {
+    if(ending) fail('Session is already ending');
+    if(!saved || !engine) fail('No simulation is active');
+    if(typeof input.strategy!=='string' || !input.strategy.trim() || input.strategy.length>120) fail('Choose a strategy');
+    for(const key of ['timeframe','sessionName']) if(input[key]!==undefined && (typeof input[key]!=='string' || input[key].length>80)) fail(`Invalid ${key}`);
+    save({...saved,strategy:input.strategy,timeframe:input.timeframe||'',sessionName:input.sessionName||''},engine);return list();
+  }
+  async function end() {
+    if(ending) fail('Session is already ending');
+    if(!saved) return list();
+    ending=true;
+    try {
+    await poll();
+    if(!saved || !engine) return list();
+    const r=currentReplay();
+    const quoteFresh=!!(r && !error && r.streamOk && saved.sequence===r.sequence && engine.summary().time===r.cursor && Math.abs(engine.summary().bid-r.bid)<=saved.config.tickSize*0.01);
     const archive=path.join(stateDir,'sessions');fs.mkdirSync(archive,{recursive:true,mode:0o700});
     const id=typeof saved.id==='string' && /^[0-9a-f-]{36}$/.test(saved.id)?saved.id:randomUUID();
     const target=path.join(archive,id+'.json');
-    if(fs.existsSync(target)) fail('Session archive already exists');
-    fs.writeFileSync(target,JSON.stringify({...saved,finishedAt:Date.now()}),{mode:0o600,flag:'wx'});
-    fs.unlinkSync(stateFile);saved=null;engine=null;error='';
-    for (const dr of discovery.list()) writeToolState(dr, null);
+    // A previous attempt may have written the archive but failed to remove
+    // session.json. Preserve that file and create a recovered snapshot rather
+    // than refusing forever or overwriting data.
+    const destination=fs.existsSync(target)?path.join(archive,`${id}-${randomUUID()}.json`):target;
+    const trial=createBacktest(saved.config,engine.checkpoint());
+    for(const o of trial.summary().orders) {
+      if(o.status==='OPEN') trial.close(o.id,'SESSION_END');
+      else if(o.status==='PENDING') trial.cancel(o.id,'SESSION_END');
+    }
+    const data={...saved,checkpoint:trial.checkpoint(),finishedAt:Date.now(),closeQuoteSource:quoteFresh?'replay':'last-synchronized'};
+    const tmp=destination+'.tmp';
+    fs.writeFileSync(tmp,JSON.stringify(data),{mode:0o600,flag:'wx'});
+    fs.renameSync(tmp,destination);
+    try { fs.unlinkSync(stateFile); } catch(e) { if(e.code!=='ENOENT') throw e; }
+    saved=null;engine=null;error='';
+    for(const dr of discovery.list()) writeToolState(dr,null);
+    return list();
+    } finally { ending=false; }
   }
-  function list() {const chartErrors=discovery.list().map(r=>({chartId:r.chartId,...getLedger(r)})).filter(x=>x.result==='ERROR');return {chartErrors,replays:discovery.list(),session:saved&&engine?{asset:saved.asset,strategy:saved.strategy,timeframe:saved.timeframe||'',sessionName:saved.sessionName||'',stream:saved.stream,sequence:saved.sequence,...engine.summary()}:null,error};}
+  function archivedSessions() {
+    const dir=path.join(stateDir,'sessions');let files=[];
+    try { files=fs.readdirSync(dir).filter(n=>/^[0-9a-f-]+\.json$/.test(n)); } catch { return []; }
+    const rows=[];
+    files=files.map(name=>{try{return {name,mtime:fs.lstatSync(path.join(dir,name)).mtimeMs};}catch{return {name,mtime:0};}}).sort((a,b)=>b.mtime-a.mtime).slice(0,200).map(x=>x.name);
+    for(const name of files) try {
+      const f=path.join(dir,name),stat=fs.lstatSync(f);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>64*1024*1024) continue;
+      const cached=archiveCache.get(name);
+      if(cached && cached.size===stat.size && cached.mtime===stat.mtimeMs) { rows.push(cached.value);continue; }
+      const x=JSON.parse(fs.readFileSync(f,'utf8'));
+      if(x.version!==1 || !x.config || !Array.isArray(x.checkpoint?.history) || typeof x.id!=='string') continue;
+      const v=x.checkpoint.history.at(-1),c=x.config;
+      if(!v || !Array.isArray(v.orders) || !Number.isFinite(v.balance) || !Number.isFinite(v.bid) || !Number.isSafeInteger(v.time) || !(c.tickSize>0) || !(c.tickValue>0)) continue;
+      const floating=v.orders.filter(o=>o.status==='OPEN' && Number.isFinite(o.entry) && Number.isFinite(o.volume)).reduce((n,o)=>n+((o.side==='BUY'?v.bid:v.bid+c.spread)-o.entry)*(o.side==='BUY'?1:-1)/c.tickSize*c.tickValue*o.volume,0);
+      const value={id:x.id,asset:x.asset,strategy:x.strategy,timeframe:x.timeframe||'',sessionName:x.sessionName||'',finishedAt:x.finishedAt||stat.mtimeMs,closeQuoteSource:x.closeQuoteSource||'unknown',config:c,balance:v.balance,bid:v.bid,time:v.time,orders:v.orders,floating,equity:v.balance+floating};
+      archiveCache.set(name,{mtime:stat.mtimeMs,size:stat.size,value});rows.push(value);
+    } catch {}
+    const names=new Set(files);for(const name of archiveCache.keys()) if(!names.has(name)) archiveCache.delete(name);
+    rows.sort((a,b)=>b.finishedAt-a.finishedAt);
+    const seen=new Set();return rows.filter(x=>{if(seen.has(x.id)) return false;seen.add(x.id);return true;}).slice(0,100);
+  }
+  function list() {const chartErrors=discovery.list().map(r=>({chartId:r.chartId,...getLedger(r)})).filter(x=>x.result==='ERROR');return {chartErrors,archivedSessions:archivedSessions(),replays:discovery.list(),session:saved&&engine?{id:saved.id,asset:saved.asset,strategy:saved.strategy,timeframe:saved.timeframe||'',sessionName:saved.sessionName||'',stream:saved.stream,sequence:saved.sequence,...engine.summary()}:null,error};}
   let timer=null;
   function startPolling(){if(!timer){poll().catch(()=>{});timer=setInterval(()=>poll().catch(()=>{}),1000);timer.unref();}}
   function stopPolling(){if(timer)clearInterval(timer);timer=null;}
-  return {poll,start,action,end,list,startPolling,stopPolling};
+  return {poll,start,configure,action,end,list,startPolling,stopPolling};
 }
 module.exports={createBacktestService};
