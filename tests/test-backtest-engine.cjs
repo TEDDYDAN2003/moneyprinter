@@ -76,5 +76,21 @@ for(const side of ['BUY','SELL']) for(const type of ['MARKET','LIMIT','STOP']) {
  assert.deepEqual(b.summary(),a.summary());b.rewind(1000);assert.equal(b.summary().time,1000);
  saved.history[0].balance='invalid';assert.throws(()=>createBacktest(cfg,saved));
 }
+// Open positions may move a stop to break-even or profit, but not beyond
+// the current executable quote. Pending-order entry-side checks stay intact.
+{
+ const x=mk(),t=x.place({side:'BUY',type:'MARKET',volume:.1,sl:99,tp:103});
+ x.bar(candle(1060,100,102,99.5,101.5));
+ x.modify(t.id,{sl:100.2});x.modify(t.id,{sl:101});
+ assert.throws(()=>x.modify(t.id,{sl:101.6}),/triggered/);
+ const pending=x.place({side:'BUY',type:'LIMIT',price:100,volume:.1,sl:99});
+ assert.throws(()=>x.modify(pending.id,{sl:100}),/loss side/);
+}
+{
+ const x=mk(),t=x.place({side:'SELL',type:'MARKET',volume:.1,sl:102,tp:97});
+ x.bar(candle(1060,100,100.5,98,98.5));
+ x.modify(t.id,{sl:100});x.modify(t.id,{sl:99});
+ assert.throws(()=>x.modify(t.id,{sl:98.6}),/triggered/);
+}
 assert.throws(()=>createBacktest({...cfg,tickValueCurrency:'EUR'}));
 console.log('PASS: six order types, spread, gap fills, conservative M1 stops, P/L, validation, USD tick value and rewind');

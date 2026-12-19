@@ -5,7 +5,7 @@ import { formatStrategyLabel } from "@/lib/strategies";
 type Replay={id:string;source:string;replaySymbol:string;cursor:number;bid:number;playing:boolean;snrEnabled:boolean;sequence:number;stream:string;streamOk:boolean;accountCurrency:string};
 type Order={id:string;side:'BUY'|'SELL';type:'MARKET'|'LIMIT'|'STOP';volume:number;status:string;entry:number|null;price:number;sl:number|null;tp:number|null;exit?:number;pnl?:number;reason?:string};
 type Session={asset:string;strategy:string;timeframe?:string;sessionName?:string;stream:string;sequence:number;time:number;bid:number;balance:number;equity:number;floating:number;config:{spread:number;symbol:string};orders:Order[]};
-type View={replays:Replay[];session:Session|null;error:string};
+type View={replays:Replay[];session:Session|null;error:string;chartErrors?:{chartId:string;seq:number;message:string}[]};
 const defaults={XAUUSD:.3,US30:2,USTEC100:2};
 const field="w-full rounded-lg border border-slate-700 bg-[#080d14] px-2 py-2 text-xs text-white";
 const button="rounded-lg border border-slate-600 px-3 py-2 text-xs font-semibold text-slate-100 hover:border-cyan-400 disabled:cursor-not-allowed disabled:opacity-40";
@@ -39,6 +39,7 @@ export function ReplayBacktestPanel({mode,strategyId,timeframe='',sessionName=''
   <div><h3 className="text-sm font-bold text-cyan-200">MT5 replay simulation <span className="text-[10px] text-amber-300">EXPERIMENTAL</span></h3>
   <p className="mt-1 text-xs text-slate-400">Simulated orders only; no real MT5 trades. Pause replay to submit or close orders. M1 fills are conservative estimates, not historical ticks.</p></div>
   {(issue||view?.error) && <p role="alert" className="rounded-lg border border-amber-700/60 p-2 text-xs text-amber-200">{issue||view?.error}</p>}
+  {view?.chartErrors?.map(e=><p key={e.chartId} role="alert" className="rounded-lg border border-amber-700/60 p-2 text-xs text-amber-200">Chart {e.chartId}, command {e.seq}: {e.message}</p>)}
   {!view ? <p className="text-xs text-slate-400">{issue ? "Replay status is unavailable." : "Checking replay status…"}</p> : mode==='active' && !session ? <p className="text-xs text-slate-400">No simulation is running. Select <strong>New Backtest</strong> to choose a replay chart and start one.</p> : mode==='setup' && session ? <p className="text-xs text-amber-300">A simulation is already running. Close this window to manage it on the Backtesting page, or end it there before starting another.</p> : !session ? <div className="space-y-3">
     <label className="block text-xs text-slate-300">Active replay chart<select className={field} value={replayId} onChange={e=>{const id=e.target.value;setReplayId(id);const chosen=view?.replays.find(x=>x.id===id);const name=chosen?.source.toUpperCase()||'';const inferred=name.startsWith('XAUUSD')?'XAUUSD':name.startsWith('US30')?'US30':/^(USTEC100|USTEC|NAS100|US100)/.test(name)?'USTEC100':null;if(inferred){setAsset(inferred);setSpread(String(defaults[inferred]));}}}><option value="">Select a paused replay chart</option>{view?.replays.map(r=><option key={r.id} value={r.id}>{r.source} · {r.replaySymbol} · {r.playing?'playing':'paused'}</option>)}</select></label>
     {replay && replay.accountCurrency!=='USD' && <p className="text-xs text-amber-300">The source account currency must be USD to use its tick value without an exchange-rate guess.</p>}

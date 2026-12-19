@@ -62,107 +62,115 @@ function createBacktestService(options={}) {
     if (/^(USTEC100|USTEC|NAS100|US100)/.test(s)) return 'USTEC100';
     return null;
   }
+  // Chart commands are acknowledged in a local durable ledger. Each command
+  // includes the sampled stream, sequence, cursor and session token. A stale
+  // command is rejected rather than being filled at a different replay bar.
+  function ledgerFile(r) { return path.join(stateDir, `chart-${r.chartId}.json`); }
+  function getLedger(r) {
+    try {
+      const x=JSON.parse(fs.readFileSync(ledgerFile(r),'utf8'));
+      if(Number.isSafeInteger(x.seq) && x.seq>=0 && typeof x.result==='string') return x;
+      throw new Error('Invalid chart ledger');
+    } catch(e) {
+      if(e.code==='ENOENT') return {seq:0,result:'',message:''};
+      return {seq:0,result:'ERROR',message:'Chart command ledger is unreadable; trading is disabled to protect the record',corrupt:true};
+    }
+  }
+  function putLedger(r,x) {
+    fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
+    const f=ledgerFile(r),tmp=f+'.tmp';
+    fs.writeFileSync(tmp,JSON.stringify(x),{mode:0o600});fs.renameSync(tmp,f);
+  }
+  function synced(r) {
+    if(!r.streamOk || r.playing || !inferAsset(r.source) || getLedger(r).corrupt) return false;
+    if(!saved) return r.accountCurrency==='USD' && [r.tickSize,r.tickValue,r.volumeMin,r.volumeMax,r.volumeStep].every(x=>x>0);
+    if(!engine || saved.chartId!==r.chartId || saved.stream!==r.stream || saved.sequence!==r.sequence) return false;
+    const v=engine.summary();
+    return v.time===r.cursor && Math.abs(v.bid-r.bid)<=saved.config.tickSize*0.01;
+  }
   function writeToolState(r, sim) {
     if (!discovery.folder || !r || !/^-?\d+$/.test(String(r.chartId))) return;
     try {
-      const target = path.join(discovery.folder, `lst_state_${r.chartId}.txt`);
-      const tmp = target + '.tmp';
-      const lines = [];
-      if (sim && saved && saved.chartId === r.chartId) {
-        const s = sim.summary();
-        lines.push(`SESSION;1;${s.balance.toFixed(2)};${s.equity.toFixed(2)};${s.floating.toFixed(2)};${s.bid};${s.config.spread}`);
-        for (const o of s.orders) {
-          if (!o.externalId) continue;
-          const prefix = `${r.chartId}:`;
-          if (!o.externalId.startsWith(prefix)) continue;
-          const toolKey = o.externalId.slice(prefix.length);
-          const pnl = typeof o.pnl === 'number' ? o.pnl.toFixed(2) : '0.00';
-          lines.push(`ORDER;${toolKey};${o.id};${o.side};${o.status};${o.entry ?? o.price};${o.sl ?? 0};${o.tp ?? 0};${pnl};${o.reason || ''}`);
-        }
-      } else {
-        lines.push(`SESSION;0;1000.00;1000.00;0.00;${r.bid};0`);
+      const target=path.join(discovery.folder,`lst_state_${r.chartId}.txt`),tmp=target+'.tmp';
+      const mine=!!(sim && saved && saved.chartId===r.chartId);
+      const s=mine?sim.summary():null, asset=inferAsset(r.source);
+      const spread=s?s.config.spread:(asset?defaultSpread(asset):0);
+      const lines=[s?`SESSION;1;${s.balance.toFixed(2)};${s.equity.toFixed(2)};${s.floating.toFixed(2)};${s.bid};${spread}`:
+        `SESSION;0;1000.00;1000.00;0.00;${r.bid};${spread}`];
+      const spec=s?s.config:r;
+      lines.push(`SPEC;${spec.tickSize};${spec.tickValue};${spec.volumeMin};${spec.volumeMax};${spec.volumeStep}`);
+      const ack=getLedger(r);
+      lines.push(`STATUS;${r.stream};${r.sequence};${r.cursor};${r.playing?1:0};${mine?saved.id:'NONE'};${synced(r)?1:0};${ack.seq};${ack.result||'-'};${String(ack.message||'-').replace(/[;\r\n]/g,' ').slice(0,180)};${Math.floor(Date.now()/1000)}`);
+      if(s) for(const o of s.orders) {
+        const prefix=`${r.chartId}:`;
+        if(!o.externalId || !o.externalId.startsWith(prefix)) continue;
+        const pnl=typeof o.pnl==='number'?o.pnl.toFixed(2):'0.00';
+        lines.push(`ORDER;${o.externalId.slice(prefix.length)};${o.id};${o.side};${o.status};${o.entry??o.price};${o.sl??0};${o.tp??0};${pnl};${o.reason||'-'};${o.volume}`);
       }
-      fs.writeFileSync(tmp, lines.join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
-      fs.renameSync(tmp, target);
-    } catch {
-      // Ignore transient file write errors
-    }
+      fs.writeFileSync(tmp,lines.join('\n')+'\n',{encoding:'utf8',mode:0o600});fs.renameSync(tmp,target);
+    } catch(e) { error='Could not write chart-tool state: '+(e.message||'file error'); }
   }
   function processToolCommands(r) {
     if (!discovery.folder || !r || !/^-?\d+$/.test(String(r.chartId))) return;
-    const cmdFile = path.join(discovery.folder, `lst_cmd_${r.chartId}.csv`);
-    if (!fs.existsSync(cmdFile)) return;
-    let raw = '';
-    try { raw = fs.readFileSync(cmdFile, 'utf8'); } catch { return; }
-    const lastSeq = (saved && saved.lstSeq && saved.lstChartId === r.chartId) ? saved.lstSeq : 0;
-    const rows = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    let maxSeq = lastSeq;
-    let pending = [];
-    for (const line of rows) {
-      const p = line.split(';');
-      if (p.length < 7) continue;
-      const seq = Number(p[0]), act = p[1], toolKey = p[2], side = p[3], vol = Number(p[4]), sl = Number(p[5]), tp = Number(p[6]);
-      if (!Number.isSafeInteger(seq) || seq <= lastSeq || !toolKey || !['CREATE', 'MODIFY', 'DELETE'].includes(act)) continue;
-      if (seq > maxSeq) maxSeq = seq;
-      pending.push({ seq, act, toolKey, side, vol, sl, tp });
-    }
-    if (!pending.length) return;
-
-    // Auto-start a simulation on the RPL_ chart if none is active yet and a CREATE arrives
-    if (!saved && pending.some(c => c.act === 'CREATE')) {
-      const asset = inferAsset(r.source) || 'XAUUSD';
-      if (r.accountCurrency === 'USD' && [r.tickSize, r.tickValue, r.volumeMin, r.volumeMax, r.volumeStep].every(x => x > 0) && r.streamOk) {
-        const spread = defaultSpread(asset);
-        const config = { symbol: r.source, tickValueCurrency: 'USD', balance: 1000, tickSize: r.tickSize, tickValue: r.tickValue, volumeMin: r.volumeMin, volumeMax: r.volumeMax, volumeStep: r.volumeStep, spread, startTime: r.cursor, startBid: r.bid };
-        const sim = createBacktest(config);
-        const buf = logBuffer(r), offset = findOffset(r, buf);
-        save({ version: 1, id: randomUUID(), chartId: r.chartId, replaySymbol: r.replaySymbol, stream: r.stream, replayId: r.id, sequence: r.sequence, offset, config, asset, strategy: 'manual_chart_tool', timeframe: '', sessionName: '', lstChartId: r.chartId, lstSeq: lastSeq, createdAt: Date.now() }, sim);
-        error = '';
-      }
-    }
-
-    if (!saved || !engine || saved.chartId !== r.chartId) return;
-    const trial = createBacktest(saved.config, engine.checkpoint());
-    let changed = false;
-    for (const c of pending) {
-      const extId = `${r.chartId}:${c.toolKey}`;
+    const f=path.join(discovery.folder,`lst_cmd_${r.chartId}.csv`);
+    let raw;
+    try {
+      const st=fs.lstatSync(f);
+      if(!st.isFile() || st.isSymbolicLink() || st.size>4*1024*1024) throw new Error('Chart command file unavailable or exceeds 4 MB');
+      raw=fs.readFileSync(f,'utf8');
+    } catch(e) {if(e.code!=='ENOENT') error=e.message;return;}
+    // Only complete newline-terminated records may be consumed.
+    const end=raw.lastIndexOf('\n'); if(end<0) return;
+    let ack=getLedger(r);
+    if(ack.corrupt) { error=ack.message; return; }
+    // If a crash happened after the session checkpoint but before the ledger,
+    // the checkpoint is authoritative and must not execute a command twice.
+    if(saved && saved.chartId===r.chartId && (saved.lstSeq||0)>ack.seq)
+      { ack={seq:saved.lstSeq,result:saved.lstResult||'OK',message:saved.lstMessage||''}; putLedger(r,ack); }
+    const lines=raw.slice(0,end).split(/\r?\n/);
+    for(const line of lines) {
+      const p=line.trim().split(';'),seq=Number(p[0]);
+      if(!Number.isSafeInteger(seq) || seq<=ack.seq) continue;
+      let result='OK',message='';
       try {
-        if (c.act === 'CREATE') {
-          const exists = trial.summary().orders.find(o => o.externalId === extId && (o.status === 'OPEN' || o.status === 'PENDING'));
-          if (!exists && ['BUY', 'SELL'].includes(c.side) && c.vol > 0) {
-            trial.place({ side: c.side, type: 'MARKET', volume: c.vol, sl: c.sl > 0 ? c.sl : null, tp: c.tp > 0 ? c.tp : null, externalId: extId });
-            changed = true;
-          }
-        } else if (c.act === 'MODIFY') {
-          const ord = trial.summary().orders.find(o => o.externalId === extId && (o.status === 'OPEN' || o.status === 'PENDING'));
-          if (ord) {
-            trial.modify(ord.id, { sl: c.sl > 0 ? c.sl : null, tp: c.tp > 0 ? c.tp : null });
-            changed = true;
-          }
-        } else if (c.act === 'DELETE') {
-          const ord = trial.summary().orders.find(o => o.externalId === extId && (o.status === 'OPEN' || o.status === 'PENDING'));
-          if (ord) {
-            trial.discard(ord.id);
-            changed = true;
-          }
+        if(seq!==ack.seq+1) throw new Error('Chart command sequence gap; reconnect indicator');
+        if(p.length!==12 || !['CREATE','MODIFY','DELETE'].includes(p[1]) || !/^[LS]\d+$/.test(p[2]) || !['BUY','SELL'].includes(p[3])) throw new Error('Invalid or obsolete chart command; update the indicator');
+        const [,,key,side,volText,slText,tpText,stream,sequence,cursor,token,stamp]=p;
+        if(!Number.isSafeInteger(Number(stamp)) || Math.abs(Math.floor(Date.now()/1000)-Number(stamp))>8) throw new Error('Chart status expired; wait for the bridge and retry');
+        if(!synced(r)) throw new Error('Pause replay and wait for synchronization');
+        if(stream!==r.stream || Number(sequence)!==r.sequence || Number(cursor)!==r.cursor || token!==(saved?saved.id:'NONE')) throw new Error('Replay or session changed; retry on the current chart');
+        const vol=Number(volText),sl=Number(slText),tp=Number(tpText);
+        if(![vol,sl,tp].every(Number.isFinite) || sl<0 || tp<0) throw new Error('Invalid chart-tool values');
+        if(!saved) {
+          if(p[1]!=='CREATE') throw new Error('No active simulation');
+          const asset=inferAsset(r.source);
+          const config={symbol:r.source,tickValueCurrency:'USD',balance:1000,tickSize:r.tickSize,tickValue:r.tickValue,volumeMin:r.volumeMin,volumeMax:r.volumeMax,volumeStep:r.volumeStep,spread:defaultSpread(asset),startTime:r.cursor,startBid:r.bid};
+          const sim=createBacktest(config),offset=findOffset(r,logBuffer(r));
+          // Do not persist a session until its first order has passed validation.
+          sim.place({side,type:'MARKET',volume:vol,sl:sl||null,tp:tp||null,externalId:`${r.chartId}:${key}`});
+          save({version:1,id:randomUUID(),chartId:r.chartId,replaySymbol:r.replaySymbol,stream:r.stream,replayId:r.id,sequence:r.sequence,offset,config,asset,strategy:'manual_chart_tool',timeframe:'',sessionName:'',lstSeq:seq,lstResult:'OK',lstMessage:'',createdAt:Date.now()},sim);
+        } else {
+          const trial=createBacktest(saved.config,engine.checkpoint()),extId=`${r.chartId}:${key}`;
+          const ord=trial.summary().orders.find(o=>o.externalId===extId && (o.status==='OPEN'||o.status==='PENDING'));
+          if(p[1]==='CREATE') {
+            if(trial.summary().orders.some(o=>o.externalId===extId)) throw new Error('Drawing already has a simulated trade');
+            trial.place({side,type:'MARKET',volume:vol,sl:sl||null,tp:tp||null,externalId:extId});
+          } else if(!ord) throw new Error('No active simulated trade for this drawing');
+          else if(p[1]==='MODIFY') trial.modify(ord.id,{sl:sl||null,tp:tp||null});
+          else trial.discard(ord.id);
+          save({...saved,lstSeq:seq,lstResult:'OK',lstMessage:''},trial);
         }
-      } catch (err) {
-        error = err.message || 'Chart tool sync error';
-      }
-    }
-    if (changed || maxSeq > (saved.lstSeq || 0)) {
-      save({ ...saved, lstChartId: r.chartId, lstSeq: maxSeq }, trial);
+      } catch(e) { result='ERROR';message=e.message||'Chart command failed'; }
+      ack={seq,result,message};putLedger(r,ack);
+      // The indicator sends one command at a time; don't silently reorder.
     }
   }
   function currentReplay() {return saved && discovery.list().find(r=>r.stream===saved.stream);}
   async function poll() {
     await discovery.tick();
-    for (const dr of discovery.list()) {
-      if (!saved || saved.chartId === dr.chartId) processToolCommands(dr);
-    }
     if(!saved || !engine) {
-      for (const dr of discovery.list()) writeToolState(dr, null);
-      return;
+      for(const dr of discovery.list()) { processToolCommands(dr); writeToolState(dr, saved && saved.chartId===dr.chartId ? engine : null); }
+      if(!saved || !engine) return;
     }
     let r=currentReplay();
     if(!r && saved.chartId && saved.replaySymbol) {
@@ -184,7 +192,9 @@ function createBacktestService(options={}) {
       if(r.sequence===saved.sequence) {
         const view=engine.summary();
         if(view.time!==r.cursor || Math.abs(view.bid-r.bid)>saved.config.tickSize*0.01) fail('Waiting for replay chart and event journal to synchronize');
-        error='';return;
+        error='';
+        for(const dr of discovery.list()) { processToolCommands(dr); writeToolState(dr, saved && saved.chartId===dr.chartId ? engine : null); }
+        return;
       }
       const buf=logBuffer(r),limit=Math.min(r.sequence,saved.sequence+500),chunk=decode(buf,saved.offset,limit,saved.sequence);
       const trial=createBacktest(saved.config,engine.checkpoint());
@@ -195,7 +205,10 @@ function createBacktestService(options={}) {
       error=chunk.seq<r.sequence?'Catching up with revealed replay bars; actions are paused.':'';
       writeToolState(r, trial);
     } catch(e) {error=e.message || 'Replay data could not be synchronized.';}
-    if (r) writeToolState(r, engine);
+    for(const dr of discovery.list()) {
+      if(!error) processToolCommands(dr);
+      writeToolState(dr, saved && saved.chartId===dr.chartId ? engine : null);
+    }
   }
   async function start(input) {
     await discovery.tick();if(error && !saved) fail(error);
@@ -241,7 +254,7 @@ function createBacktestService(options={}) {
     fs.unlinkSync(stateFile);saved=null;engine=null;error='';
     for (const dr of discovery.list()) writeToolState(dr, null);
   }
-  function list() {return {replays:discovery.list(),session:saved&&engine?{asset:saved.asset,strategy:saved.strategy,timeframe:saved.timeframe||'',sessionName:saved.sessionName||'',stream:saved.stream,sequence:saved.sequence,...engine.summary()}:null,error};}
+  function list() {const chartErrors=discovery.list().map(r=>({chartId:r.chartId,...getLedger(r)})).filter(x=>x.result==='ERROR');return {chartErrors,replays:discovery.list(),session:saved&&engine?{asset:saved.asset,strategy:saved.strategy,timeframe:saved.timeframe||'',sessionName:saved.sessionName||'',stream:saved.stream,sequence:saved.sequence,...engine.summary()}:null,error};}
   let timer=null;
   function startPolling(){if(!timer){poll().catch(()=>{});timer=setInterval(()=>poll().catch(()=>{}),1000);timer.unref();}}
   function stopPolling(){if(timer)clearInterval(timer);timer=null;}

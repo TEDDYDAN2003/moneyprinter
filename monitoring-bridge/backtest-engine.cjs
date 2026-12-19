@@ -159,8 +159,11 @@ function createBacktest(config, saved=null) {
     for(const [name,val] of [['sl',sl],['tp',tp]]) {
       if(val!==null && (!validPrice(val) || !onGrid(val,c.tickSize))) fail(`Invalid ${name}`);
     }
-    if(sl!==null && (t.side==='BUY'?sl>=refPrice:sl<=refPrice)) fail('Stop-loss must be on the loss side of entry');
-    if(tp!==null && (t.side==='BUY'?tp<=refPrice:tp>=refPrice)) fail('Take-profit must be on the profit side of entry');
+    // Pending orders are validated against their intended entry. Open orders
+    // are validated against the current executable close quote below, allowing
+    // a stop at break-even or in profit once the market has moved.
+    if(t.status==='PENDING' && sl!==null && (t.side==='BUY'?sl>=refPrice:sl<=refPrice)) fail('Stop-loss must be on the loss side of entry');
+    if(t.status==='PENDING' && tp!==null && (t.side==='BUY'?tp<=refPrice:tp>=refPrice)) fail('Take-profit must be on the profit side of entry');
     if(t.status==='OPEN') {
       const exit=t.side==='BUY'?state.bid:state.bid+c.spread;
       if((sl!==null && (t.side==='BUY'?exit<=sl:exit>=sl)) || (tp!==null && (t.side==='BUY'?exit>=tp:exit<=tp))) fail('Stop-loss or take-profit already triggered');
