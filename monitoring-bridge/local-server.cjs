@@ -20,6 +20,7 @@ app.prepare().then(() => {
   const mt5Journal = createMt5JournalService();
   mt5Journal.start();
   const backtest = createBacktestService();
+  backtest.startPolling();
   http.createServer((req, res) => {
     res.setHeader('Cache-Control', 'no-store, private');
     res.setHeader('X-Content-Type-Options', 'nosniff');

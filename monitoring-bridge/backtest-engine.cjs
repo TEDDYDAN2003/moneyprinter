@@ -148,7 +148,31 @@ function createBacktest(config, saved=null) {
   function place(order) {
     const input=validateOrder(state,order);
     const x={id:randomUUID(),...input,status:input.type==='MARKET'?'OPEN':'PENDING',createdAt:state.time,entry:input.type==='MARKET'?input.price:null,openedAt:input.type==='MARKET'?state.time:null};
+    if(typeof order.externalId==='string' && order.externalId) x.externalId=order.externalId;
     state.orders.push(x); record(); return copy(x);
+  }
+  function modify(id, patch) {
+    const t=state.orders.find(x=>x.id===id); if(!t || (t.status!=='OPEN' && t.status!=='PENDING')) fail('Active order not found');
+    const c=state.config, refPrice=t.status==='OPEN'?t.entry:t.price;
+    const sl=patch.sl===undefined?t.sl:patch.sl;
+    const tp=patch.tp===undefined?t.tp:patch.tp;
+    for(const [name,val] of [['sl',sl],['tp',tp]]) {
+      if(val!==null && (!validPrice(val) || !onGrid(val,c.tickSize))) fail(`Invalid ${name}`);
+    }
+    if(sl!==null && (t.side==='BUY'?sl>=refPrice:sl<=refPrice)) fail('Stop-loss must be on the loss side of entry');
+    if(tp!==null && (t.side==='BUY'?tp<=refPrice:tp>=refPrice)) fail('Take-profit must be on the profit side of entry');
+    if(t.status==='OPEN') {
+      const exit=t.side==='BUY'?state.bid:state.bid+c.spread;
+      if((sl!==null && (t.side==='BUY'?exit<=sl:exit>=sl)) || (tp!==null && (t.side==='BUY'?exit>=tp:exit<=tp))) fail('Stop-loss or take-profit already triggered');
+    }
+    t.sl=sl; t.tp=tp; record(); return copy(t);
+  }
+  function discard(id) {
+    const t=state.orders.find(x=>x.id===id); if(!t || (t.status!=='OPEN' && t.status!=='PENDING')) return null;
+    if(t.status==='PENDING') { t.status='CANCELLED'; t.cancelledAt=state.time; record(); return copy(t); }
+    t.exit=t.side==='BUY'?state.bid:state.bid+state.config.spread;
+    t.pnl=0; t.closedAt=state.time; t.reason='DELETED'; t.status='CLOSED';
+    record(); return copy(t);
   }
   function close(id) {
     const t=state.orders.find(x=>x.id===id); if(!t || t.status!=='OPEN') fail('Open position not found');
@@ -183,6 +207,6 @@ function createBacktest(config, saved=null) {
     if(i<0 || history[i].time!==time) fail('Rewind target must be a recorded replay point');
     state=copy(history[i]);history=history.slice(0,i+1);return summary();
   }
-  return {summary,place,close,cancel,bar,rewind,checkpoint:()=>({version:1,history:copy(history)})};
+  return {summary,place,modify,discard,close,cancel,bar,rewind,checkpoint:()=>({version:1,history:copy(history)})};
 }
 module.exports={createBacktest,defaultSpread};
