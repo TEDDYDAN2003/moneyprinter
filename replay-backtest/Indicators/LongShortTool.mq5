@@ -4,7 +4,7 @@
 //| This indicator NEVER submits broker orders.                     |
 //+------------------------------------------------------------------+
 #property strict
-#property version "1.20"
+#property version "1.30"
 #property description "Long/short drawings with MoneyPrinter replay simulation sync"
 #property indicator_chart_window
 #property indicator_plots 0
@@ -248,7 +248,7 @@ bool ReplayAppendCmd(string act,const Tool &t,double lots)
       if(!t.slActive && MathAbs(t.sl-t.sentSL)<=_Point*0.5) sendSL=0;
       if(!t.tpActive && MathAbs(t.tp-t.sentTP)<=_Point*0.5) sendTP=0;
    }
-   string line=IntegerToString(seq)+";"+act+";"+ToolKey(t)+";"+(t.is_long?"BUY":"SELL")+";"+DoubleToString(lots,8)+";"+DoubleToString(sendSL,_Digits)+";"+DoubleToString(sendTP,_Digits)+";"+g_stream+";"+IntegerToString(g_replaySeq)+";"+IntegerToString(g_cursor)+";"+g_token+";"+IntegerToString(g_stamp)+"\r\n";
+   string line=IntegerToString(seq)+";"+act+";"+ToolKey(t)+";"+(t.is_long?"BUY":"SELL")+";"+DoubleToString(lots,8)+";"+DoubleToString(sendSL,_Digits)+";"+DoubleToString(sendTP,_Digits)+";"+g_stream+";"+IntegerToString(g_replaySeq)+";"+IntegerToString(g_cursor)+";"+g_token+";"+IntegerToString(g_stamp)+";"+DoubleToString(t.entry,_Digits)+"\r\n";
    if(!StageCommandFile(line)) return false;
    g_cmdSeq=seq; g_pending=seq; g_pendingId=t.id; g_pendingAction=act; g_message=""; DrawButtons(); return true;
 }
@@ -267,6 +267,8 @@ void ReplayReadState()
       } else if(cnt>=6 && p[0]=="SPEC") {
          g_tickSize=StringToDouble(p[1]); g_tickValue=StringToDouble(p[2]); g_volumeMin=StringToDouble(p[3]); g_volumeMax=StringToDouble(p[4]); g_volumeStep=StringToDouble(p[5]);
       } else if(cnt>=11 && p[0]=="STATUS") {
+         if(cnt<12 || p[11]!="3") { g_ready=false; g_message="Update and restart the local replay monitor"; DrawButtons(); continue; }
+         if(g_message=="Update and restart the local replay monitor") g_message="";
          g_stream=p[1]; g_replaySeq=StringToInteger(p[2]); g_cursor=StringToInteger(p[3]); g_token=p[5]; g_ready=(StringToInteger(p[6])==1);
          ack=StringToInteger(p[7]); result=p[8]; msg=p[9]; g_stamp=StringToInteger(p[10]); gotStatus=true;
          if(ack>g_cmdSeq) g_cmdSeq=ack;
@@ -333,8 +335,8 @@ bool SyncTool(int i,bool commit)
    tools[i].entry=ent; tools[i].tp=tgt; tools[i].sl=stp; tools[i].t1=left; tools[i].t2=right;
    if(commit && g_isReplay && tools[i].simStatus=="OPEN") tools[i].entry=tools[i].sentEntry;
    if(changed || commit) ApplyTool(i);
-   if(commit && g_isReplay && tools[i].simStatus=="OPEN" && (MathAbs(stp-tools[i].sentSL)>eps || MathAbs(tgt-tools[i].sentTP)>eps)) {
-      if(!ReplayAppendCmd("MODIFY",tools[i],0)) { tools[i].sl=tools[i].sentSL; tools[i].tp=tools[i].sentTP; ApplyTool(i); }
+   if(commit && g_isReplay && (tools[i].simStatus=="OPEN" || tools[i].simStatus=="PENDING") && (MathAbs(stp-tools[i].sentSL)>eps || MathAbs(tgt-tools[i].sentTP)>eps || (tools[i].simStatus=="PENDING" && MathAbs(ent-tools[i].sentEntry)>eps))) {
+      if(!ReplayAppendCmd("MODIFY",tools[i],0)) { tools[i].entry=tools[i].sentEntry; tools[i].sl=tools[i].sentSL; tools[i].tp=tools[i].sentTP; ApplyTool(i); }
    }
    return changed;
 }
@@ -372,7 +374,8 @@ void CreateTool(bool is_long,datetime at_time,double at_price)
    double sld=MathMax((hi-lo)*DefaultStopPct/100.0,_Point*10),tpd=sld*MathMax(0.1,DefaultRR);
    Tool t; t.id=next_id++; t.is_long=is_long;
    string idkey="MP_LST_ID_"+IntegerToString(ChartID()); GlobalVariableSet(idkey,(double)next_id);
-   double entry=at_price; if(g_isReplay && g_simBid>0) entry=is_long?g_simBid+g_simSpread:g_simBid;
+   // The middle line is the requested entry, not an automatic market fill.
+   double entry=at_price;
    t.entry=Norm(entry); t.sl=Norm(is_long?entry-sld:entry+sld); t.tp=Norm(is_long?entry+tpd:entry-tpd);
    t.t1=at_time; t.t2=at_time+(datetime)((long)PeriodSeconds()*MathMax(2,DefaultWidthBars));
    t.simStatus=g_isReplay?"SUBMITTING":""; t.simPnl=0; t.simReason=""; t.sentSL=t.sl; t.sentTP=t.tp; t.sentEntry=t.entry; t.simLots=0; t.slActive=true; t.tpActive=true;
@@ -402,7 +405,7 @@ void LoadTools()
 int OnInit()
 {
    g_isReplay=(StringFind(_Symbol,"RPL_")==0 && (bool)SymbolInfoInteger(_Symbol,SYMBOL_CUSTOM));
-   g_cmdFile="MoneyPrinterReplay\\lst_cmd_"+IntegerToString(ChartID())+".csv"; g_stateFile="MoneyPrinterReplay\\lst_state_"+IntegerToString(ChartID())+".txt";
+   g_cmdFile="MoneyPrinterReplay\\lst3_cmd_"+IntegerToString(ChartID())+".csv"; g_stateFile="MoneyPrinterReplay\\lst_state_"+IntegerToString(ChartID())+".txt";
    prev_mouse_evt=(bool)ChartGetInteger(0,CHART_EVENT_MOUSE_MOVE); ChartSetInteger(0,CHART_EVENT_MOUSE_MOVE,true); ChartSetInteger(0,CHART_EVENT_OBJECT_DELETE,true);
    armed=0; DrawButtons(); LoadTools();
    if(g_isReplay) { ReadLastSequence(); EventSetMillisecondTimer(500); ReplayReadState(); }
@@ -416,7 +419,7 @@ void OnDeinit(const int reason)
    if(reason==REASON_REMOVE && g_isReplay && (g_simActive || g_pendingAction=="CREATE" || g_token!="NONE")) {
       FolderCreate("MoneyPrinterReplay",FILE_COMMON);
       long seq=g_cmdSeq+1;
-      string line=IntegerToString(seq)+";REMOVE;L0;BUY;0;0;0;"+g_stream+";"+IntegerToString(g_replaySeq)+";"+IntegerToString(g_cursor)+";"+g_token+";"+IntegerToString(g_stamp)+"\r\n";
+      string line=IntegerToString(seq)+";REMOVE;L0;BUY;0;0;0;"+g_stream+";"+IntegerToString(g_replaySeq)+";"+IntegerToString(g_cursor)+";"+g_token+";"+IntegerToString(g_stamp)+";0\r\n";
       if(!StageCommandFile(line)) Print("LongShortTool: indicator removal could not be recorded; check simulated open trades in the journal.");
    }
    if(g_isReplay) EventKillTimer(); ChartSetInteger(0,CHART_EVENT_MOUSE_MOVE,prev_mouse_evt);

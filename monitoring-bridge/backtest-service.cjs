@@ -4,13 +4,14 @@ const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
 const {randomUUID}=require('node:crypto');
-const {createBacktest,defaultSpread}=require('./backtest-engine.cjs');
+const {createBacktest,defaultSpread,entryOrderType}=require('./backtest-engine.cjs');
 const {createReplayDiscovery}=require('./replay-discovery-service.cjs');
 function createBacktestService(options={}) {
   const discovery=options.discovery || createReplayDiscovery(options);
   const stateDir=options.stateDir || process.env.MP_BACKTEST_STATE_DIR || (process.env.LOCALAPPDATA?path.join(process.env.LOCALAPPDATA,'MoneyPrinter','Backtest'):path.join(os.homedir(),'.moneyprinter-backtest'));
   const stateFile=path.join(stateDir,'session.json');
   let saved=null,engine=null,error='',ending=false;
+  const launchedAt=Date.now();
   const archiveCache=new Map();
   const fail=m=>{throw new Error(m)};
   try {
@@ -66,7 +67,7 @@ function createBacktestService(options={}) {
   // Chart commands are acknowledged in a local durable ledger. Each command
   // includes the sampled stream, sequence, cursor and session token. A stale
   // command is rejected rather than being filled at a different replay bar.
-  function ledgerFile(r) { return path.join(stateDir, `chart-${r.chartId}.json`); }
+  function ledgerFile(r) { return path.join(stateDir, `chart3-${r.chartId}.json`); }
   function getLedger(r) {
     try {
       const x=JSON.parse(fs.readFileSync(ledgerFile(r),'utf8'));
@@ -101,7 +102,7 @@ function createBacktestService(options={}) {
       const spec=s?s.config:r;
       lines.push(`SPEC;${spec.tickSize};${spec.tickValue};${spec.volumeMin};${spec.volumeMax};${spec.volumeStep}`);
       const ack=getLedger(r);
-      lines.push(`STATUS;${r.stream};${r.sequence};${r.cursor};${r.playing?1:0};${mine?saved.id:'NONE'};${synced(r)?1:0};${ack.seq};${ack.result||'-'};${String(ack.message||'-').replace(/[;\r\n]/g,' ').slice(0,180)};${Math.floor(Date.now()/1000)}`);
+      lines.push(`STATUS;${r.stream};${r.sequence};${r.cursor};${r.playing?1:0};${mine?saved.id:'NONE'};${synced(r)?1:0};${ack.seq};${ack.result||'-'};${String(ack.message||'-').replace(/[;\r\n]/g,' ').slice(0,180)};${Math.floor(Date.now()/1000)};3`);
       if(s) for(const o of s.orders) {
         const prefix=`${r.chartId}:`;
         if(!o.externalId || !o.externalId.startsWith(prefix)) continue;
@@ -113,7 +114,7 @@ function createBacktestService(options={}) {
   }
   function processToolCommands(r) {
     if (!discovery.folder || !r || !/^-?\d+$/.test(String(r.chartId))) return;
-    const f=path.join(discovery.folder,`lst_cmd_${r.chartId}.csv`);
+    const f=path.join(discovery.folder,`lst3_cmd_${r.chartId}.csv`);
     let raw;
     try {
       const st=fs.lstatSync(f);
@@ -126,8 +127,8 @@ function createBacktestService(options={}) {
     if(ack.corrupt) { error=ack.message; return; }
     // If a crash happened after the session checkpoint but before the ledger,
     // the checkpoint is authoritative and must not execute a command twice.
-    if(saved && saved.chartId===r.chartId && (saved.lstSeq||0)>ack.seq)
-      { ack={seq:saved.lstSeq,result:saved.lstResult||'OK',message:saved.lstMessage||''}; putLedger(r,ack); }
+    if(saved && saved.chartId===r.chartId && (saved.lst3Seq||0)>ack.seq)
+      { ack={seq:saved.lst3Seq,result:saved.lst3Result||'OK',message:saved.lst3Message||''}; putLedger(r,ack); }
     const lines=raw.slice(0,end).split(/\r?\n/);
     for(const line of lines) {
       const p=line.trim().split(';'),seq=Number(p[0]);
@@ -135,40 +136,45 @@ function createBacktestService(options={}) {
       let result='OK',message='';
       try {
         if(seq!==ack.seq+1) throw new Error('Chart command sequence gap; reconnect indicator');
-        if(p.length!==12 || !['CREATE','MODIFY','DELETE','REMOVE'].includes(p[1]) || !/^[LS]\d+$/.test(p[2]) || !['BUY','SELL'].includes(p[3])) throw new Error('Invalid or obsolete chart command; update the indicator');
-        const [,,key,side,volText,slText,tpText,stream,sequence,cursor,token,stamp]=p;
+        if(p.length!==13) throw new Error(`Invalid chart command: expected 13 fields, received ${p.length}. Update and reattach the indicator.`);
+        if(!['CREATE','MODIFY','DELETE','REMOVE'].includes(p[1])) throw new Error('Invalid chart command action');
+        if(!/^[LS]\d+$/.test(p[2])) throw new Error('Invalid chart drawing identifier');
+        if(!['BUY','SELL'].includes(p[3])) throw new Error('Invalid chart trade side');
+        const [,,key,side,volText,slText,tpText,stream,sequence,cursor,token,stamp,entryText]=p;
         if(p[1]==='REMOVE') {
           // Removal only neutral-closes this chart's own drawings. It remains
           // valid while playing/offline, but must be fenced to its session.
-          if(!saved || saved.chartId!==r.chartId || (token!==saved.id && !(token==='NONE' && saved.autoStartCmdSeq===seq-1))) throw new Error('Indicator removal belongs to another simulation');
+          if(!saved || saved.chartId!==r.chartId || (token!==saved.id && !(token==='NONE' && saved.autoStart3CmdSeq===seq-1))) throw new Error('Indicator removal belongs to another simulation');
           const trial=createBacktest(saved.config,engine.checkpoint()),prefix=`${r.chartId}:`;
           for(const o of trial.summary().orders) if(o.externalId && o.externalId.startsWith(prefix) && (o.status==='OPEN'||o.status==='PENDING')) trial.discard(o.id,'INDICATOR_REMOVED');
-          save({...saved,lstSeq:seq,lstResult:'OK',lstMessage:''},trial);
+          save({...saved,lst3Seq:seq,lst3Result:'OK',lst3Message:''},trial);
           ack={seq,result:'OK',message:''};putLedger(r,ack);continue;
         }
         if(!Number.isSafeInteger(Number(stamp)) || Math.abs(Math.floor(Date.now()/1000)-Number(stamp))>8) throw new Error('Chart status expired; wait for the bridge and retry');
         if(!synced(r)) throw new Error('Pause replay and wait for synchronization');
         if(stream!==r.stream || Number(sequence)!==r.sequence || Number(cursor)!==r.cursor || token!==(saved?saved.id:'NONE')) throw new Error('Replay or session changed; retry on the current chart');
-        const vol=Number(volText),sl=Number(slText),tp=Number(tpText);
-        if(![vol,sl,tp].every(Number.isFinite) || sl<0 || tp<0) throw new Error('Invalid chart-tool values');
+        const vol=Number(volText),sl=Number(slText),tp=Number(tpText),entry=Number(entryText);
+        if(![vol,sl,tp,entry].every(Number.isFinite) || sl<0 || tp<0 || entry<0) throw new Error('Invalid chart-tool values');
         if(!saved) {
           if(p[1]!=='CREATE') throw new Error('No active simulation');
           const asset=inferAsset(r.source);
           const config={symbol:r.source,tickValueCurrency:'USD',balance:1000,tickSize:r.tickSize,tickValue:r.tickValue,volumeMin:r.volumeMin,volumeMax:r.volumeMax,volumeStep:r.volumeStep,spread:defaultSpread(asset),startTime:r.cursor,startBid:r.bid};
           const sim=createBacktest(config),offset=findOffset(r,logBuffer(r));
           // Do not persist a session until its first order has passed validation.
-          sim.place({side,type:'MARKET',volume:vol,sl:sl||null,tp:tp||null,externalId:`${r.chartId}:${key}`});
-          save({version:1,id:randomUUID(),chartId:r.chartId,replaySymbol:r.replaySymbol,stream:r.stream,replayId:r.id,sequence:r.sequence,offset,config,asset,strategy:'manual_chart_tool',timeframe:'',sessionName:'',autoStartCmdSeq:seq,lstSeq:seq,lstResult:'OK',lstMessage:'',createdAt:Date.now()},sim);
+          const type=entryOrderType(side,entry,r.bid,config.spread,config.tickSize);
+          sim.place({side,type,price:entry,volume:vol,sl:sl||null,tp:tp||null,externalId:`${r.chartId}:${key}`});
+          save({version:1,id:randomUUID(),chartId:r.chartId,replaySymbol:r.replaySymbol,stream:r.stream,replayId:r.id,sequence:r.sequence,offset,config,asset,strategy:'manual_chart_tool',timeframe:'',sessionName:'',autoStart3CmdSeq:seq,lst3Seq:seq,lst3Result:'OK',lst3Message:'',createdAt:Date.now()},sim);
         } else {
           const trial=createBacktest(saved.config,engine.checkpoint()),extId=`${r.chartId}:${key}`;
           const ord=trial.summary().orders.find(o=>o.externalId===extId && (o.status==='OPEN'||o.status==='PENDING'));
           if(p[1]==='CREATE') {
             if(trial.summary().orders.some(o=>o.externalId===extId)) throw new Error('Drawing already has a simulated trade');
-            trial.place({side,type:'MARKET',volume:vol,sl:sl||null,tp:tp||null,externalId:extId});
+            const view=trial.summary(),type=entryOrderType(side,entry,view.bid,view.config.spread,view.config.tickSize);
+            trial.place({side,type,price:entry,volume:vol,sl:sl||null,tp:tp||null,externalId:extId});
           } else if(!ord) throw new Error('No active simulated trade for this drawing');
-          else if(p[1]==='MODIFY') trial.modify(ord.id,{sl:sl||null,tp:tp||null});
+          else if(p[1]==='MODIFY') trial.modify(ord.id,{sl:sl||null,tp:tp||null,...(ord.status==='PENDING'?{price:entry}:{})});
           else trial.discard(ord.id);
-          save({...saved,lstSeq:seq,lstResult:'OK',lstMessage:''},trial);
+          save({...saved,lst3Seq:seq,lst3Result:'OK',lst3Message:''},trial);
         }
       } catch(e) { result='ERROR';message=e.message||'Chart command failed'; }
       ack={seq,result,message};putLedger(r,ack);
@@ -320,7 +326,20 @@ function createBacktestService(options={}) {
     rows.sort((a,b)=>b.finishedAt-a.finishedAt);
     const seen=new Set();return rows.filter(x=>{if(seen.has(x.id)) return false;seen.add(x.id);return true;}).slice(0,100);
   }
-  function list() {const chartErrors=discovery.list().map(r=>({chartId:r.chartId,...getLedger(r)})).filter(x=>x.result==='ERROR');return {chartErrors,archivedSessions:archivedSessions(),replays:discovery.list(),session:saved&&engine?{id:saved.id,asset:saved.asset,strategy:saved.strategy,timeframe:saved.timeframe||'',sessionName:saved.sessionName||'',stream:saved.stream,sequence:saved.sequence,...engine.summary()}:null,error};}
+  function list() {
+    const replays=discovery.list();
+    const chartErrors=replays.map(r=>({chartId:r.chartId,...getLedger(r)})).filter(x=>x.result==='ERROR');
+    // Old journals are deliberately not executed: their records lack a safe
+    // cursor/session fence. Flag new writes from an out-of-date indicator.
+    for(const r of replays) try {
+      const f=path.join(discovery.folder,`lst_cmd_${r.chartId}.csv`),st=fs.lstatSync(f);
+      let newer=false;
+      try {const next=fs.lstatSync(path.join(discovery.folder,`lst3_cmd_${r.chartId}.csv`));newer=next.isFile() && !next.isSymbolicLink() && next.mtimeMs>=st.mtimeMs && getLedger(r).seq>0;} catch {}
+      if(st.isFile() && !st.isSymbolicLink() && st.mtimeMs>=launchedAt && !newer && !chartErrors.some(e=>e.chartId===r.chartId))
+        chartErrors.push({chartId:r.chartId,seq:0,result:'ERROR',message:'Older indicator detected: compile and reattach the current LongShortTool.'});
+    } catch {}
+    return {chartErrors,archivedSessions:archivedSessions(),replays,session:saved&&engine?{id:saved.id,asset:saved.asset,strategy:saved.strategy,timeframe:saved.timeframe||'',sessionName:saved.sessionName||'',stream:saved.stream,sequence:saved.sequence,...engine.summary()}:null,error};
+  }
   let timer=null;
   function startPolling(){if(!timer){poll().catch(()=>{});timer=setInterval(()=>poll().catch(()=>{}),1000);timer.unref();}}
   function stopPolling(){if(timer)clearInterval(timer);timer=null;}

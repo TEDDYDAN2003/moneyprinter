@@ -3,9 +3,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
 const {createBacktestService}=require('../monitoring-bridge/backtest-service.cjs');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'mp-life-')),folder=path.join(root,'common'),stateDir=path.join(root,'state');fs.mkdirSync(folder);
 const r={stream:'stream_1_123_100_50',sequence:0,streamOk:true,version:1,type:'replay-discovery',chartId:'123',source:'XAUUSD',replaySymbol:'RPL_XAUUSD',cursor:1000,bid:100,playing:false,snrEnabled:true,tickSize:.01,tickValue:1,volumeMin:.01,volumeMax:100,volumeStep:.01,accountCurrency:'USD'};
-const heart=path.join(folder,'replay_1_123.json'),cmd=path.join(folder,'lst_cmd_123.csv'),state=path.join(folder,'lst_state_123.txt');
+const heart=path.join(folder,'replay_1_123.json'),cmd=path.join(folder,'lst3_cmd_123.csv'),state=path.join(folder,'lst_state_123.txt');
 const write=()=>fs.writeFileSync(heart,JSON.stringify(r));const st=()=>fs.readFileSync(state,'utf8').split('\n').find(x=>x.startsWith('STATUS;')).split(';');
-function command(n,act,key,side,sl,tp,token) {const x=st();fs.appendFileSync(cmd,[n,act,key,side,.1,sl,tp,x[1],x[2],x[3],token??x[5],x[10]].join(';')+'\r\n');}
+function command(n,act,key,side,sl,tp,token) {const x=st();fs.appendFileSync(cmd,[n,act,key,side,.1,sl,tp,x[1],x[2],x[3],token??x[5],x[10],side==='BUY'?r.bid+0.3:r.bid].join(';')+'\r\n');}
 (async()=>{try {
  write();let s=createBacktestService({folder,stateDir});await s.poll();await s.start({replayId:'replay_1_123',asset:'XAUUSD',strategy:'old',balance:1500});
  s.configure({strategy:'pullback',timeframe:'15M',sessionName:'New York Session'});assert.equal(s.list().session.strategy,'pullback');

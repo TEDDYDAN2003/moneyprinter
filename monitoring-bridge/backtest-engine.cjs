@@ -32,6 +32,14 @@ function currentValue(config, trade, bid) {
   return closeProfit(config,trade,trade.side==='BUY'?bid:bid+config.spread);
 }
 function onGrid(x, step) { return near(x/step, Math.round(x/step)); }
+// Decide whether a drawing represents an immediate entry or a pending order.
+// BUY triggers on Ask, SELL on Bid; historical bars are never inspected here.
+function entryOrderType(side, target, bid, spread, tickSize) {
+  if(!['BUY','SELL'].includes(side) || !validPrice(target) || !validPrice(bid) || !finite(spread) || !finite(tickSize) || tickSize<=0) fail('Invalid chart entry');
+  const quote=side==='BUY'?bid+spread:bid;
+  if(Math.abs(target-quote)<=tickSize*0.5+1e-10) return 'MARKET';
+  return side==='BUY' ? (target<quote?'LIMIT':'STOP') : (target>quote?'LIMIT':'STOP');
+}
 function validateOrder(state, x) {
   if (!x || !['BUY','SELL'].includes(x.side) || !['MARKET','LIMIT','STOP'].includes(x.type)) fail('Invalid order side or type');
   const c=state.config, volume=x.volume;
@@ -156,6 +164,13 @@ function createBacktest(config, saved=null) {
     const c=state.config, refPrice=t.status==='OPEN'?t.entry:t.price;
     const sl=patch.sl===undefined?t.sl:patch.sl;
     const tp=patch.tp===undefined?t.tp:patch.tp;
+    if(t.status==='PENDING' && patch.price!==undefined) {
+      const type=entryOrderType(t.side,patch.price,state.bid,c.spread,c.tickSize);
+      const updated=validateOrder(state,{side:t.side,type,volume:t.volume,price:patch.price,sl,tp});
+      Object.assign(t,updated);
+      if(type==='MARKET') {t.status='OPEN';t.entry=updated.price;t.openedAt=state.time;}
+      record();return copy(t);
+    }
     for(const [name,val] of [['sl',sl],['tp',tp]]) {
       if(val!==null && (!validPrice(val) || !onGrid(val,c.tickSize))) fail(`Invalid ${name}`);
     }
@@ -172,7 +187,7 @@ function createBacktest(config, saved=null) {
   }
   function discard(id, reason='DELETED') {
     const t=state.orders.find(x=>x.id===id); if(!t || (t.status!=='OPEN' && t.status!=='PENDING')) return null;
-    if(t.status==='PENDING') { t.status='CANCELLED'; t.cancelledAt=state.time; record(); return copy(t); }
+    if(t.status==='PENDING') { t.status='CANCELLED'; t.cancelledAt=state.time; t.reason=reason; record(); return copy(t); }
     t.exit=t.side==='BUY'?state.bid:state.bid+state.config.spread;
     t.pnl=0; t.closedAt=state.time; t.reason=reason; t.status='CLOSED';
     record(); return copy(t);
@@ -212,4 +227,4 @@ function createBacktest(config, saved=null) {
   }
   return {summary,place,modify,discard,close,cancel,bar,rewind,checkpoint:()=>({version:1,history:copy(history)})};
 }
-module.exports={createBacktest,defaultSpread};
+module.exports={createBacktest,defaultSpread,entryOrderType};
