@@ -66,6 +66,7 @@ function send(seq,act,key,side,vol,sl,tp,overrides={}) {
  fs.writeFileSync(path.join(d2,'chart-456.json'),'{bad');await b.poll();assert.equal(st2()[6],'0');assert.equal(st2()[8],'ERROR');
  const mq=fs.readFileSync(path.join(__dirname,'../replay-backtest/Indicators/LongShortTool.mq5'),'utf8');
  assert.match(mq,/IntegerToString\(g_stamp\)\+"\\r\\n"/);assert.match(mq,/ArchiveTool\(idx\)/);assert.match(mq,/RestoreArchived\(p\[1\]\)/);assert.match(mq,/g_pending=v/);assert.match(mq,/SyncAll\(true\)/);
+ assert.doesNotMatch(mq,/\bFileTruncate\s*\(/);assert.match(mq,/FileMove\(tmp,FILE_COMMON,g_cmdFile,FILE_COMMON\|FILE_REWRITE\)/);
  assert.doesNotMatch(mq,/\b(?:OrderSend|OrderSendAsync|CTrade)\s*\(/);
  console.log('PASS: chart protocol create, acknowledgements, reload, stale and partial commands, catch-up, chart/browser SL edits, deletion, rewind, stop fill, balance and unsupported asset');
 } finally {fs.rmSync(root,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exit(1)});

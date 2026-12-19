@@ -197,25 +197,58 @@ bool CanSend()
    if(!g_ready || g_pending>0 || GetTickCount()-g_lastState>3000) { g_message="Pause replay and wait for chart sync"; Print("LongShortTool: ",g_message); return false; }
    return true;
 }
+void RemoveCommandStage(const string &tmp)
+{
+   if(FileIsExist(tmp,FILE_COMMON) && !FileDelete(tmp,FILE_COMMON))
+      Print("LongShortTool: cannot remove command staging file ",GetLastError());
+}
+bool StageCommandFile(const string &line)
+{
+   string tmp=g_cmdFile+".tmp";
+   if(FileIsExist(g_cmdFile,FILE_COMMON)) {
+      ResetLastError();
+      if(!FileCopy(g_cmdFile,FILE_COMMON,tmp,FILE_COMMON|FILE_REWRITE)) {
+         int err=GetLastError(); RemoveCommandStage(tmp);
+         Print("LongShortTool: cannot stage command file ",err); return false;
+      }
+   } else {
+      int empty=FileOpen(tmp,FILE_WRITE|FILE_BIN|FILE_COMMON,0,CP_UTF8);
+      if(empty==INVALID_HANDLE) {
+         Print("LongShortTool: cannot create command staging file ",GetLastError()); return false;
+      }
+      FileClose(empty);
+   }
+   int f=FileOpen(tmp,FILE_READ|FILE_WRITE|FILE_BIN|FILE_COMMON|FILE_SHARE_READ,0,CP_UTF8);
+   if(f==INVALID_HANDLE) {
+      int err=GetLastError(); RemoveCommandStage(tmp);
+      Print("LongShortTool: cannot open command staging file ",err); return false;
+   }
+   FileSeek(f,0,SEEK_END);
+   uint expected=(uint)StringLen(line),wrote=FileWriteString(f,line,StringLen(line));
+   if(wrote!=expected) {
+      FileFlush(f); FileClose(f); RemoveCommandStage(tmp);
+      Print("LongShortTool: incomplete command staging write; original journal unchanged"); return false;
+   }
+   FileFlush(f); FileClose(f);
+   ResetLastError();
+   if(!FileMove(tmp,FILE_COMMON,g_cmdFile,FILE_COMMON|FILE_REWRITE)) {
+      int err=GetLastError(); RemoveCommandStage(tmp);
+      Print("LongShortTool: cannot commit command file ",err); return false;
+   }
+   return true;
+}
 bool ReplayAppendCmd(string act,const Tool &t,double lots)
 {
    if(!CanSend()) return false;
    FolderCreate("MoneyPrinterReplay",FILE_COMMON);
-   int f=FileOpen(g_cmdFile,FILE_READ|FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON|FILE_SHARE_READ,0,CP_UTF8);
-   if(f==INVALID_HANDLE) { Print("LongShortTool: cannot open command file ",GetLastError()); return false; }
-   FileSeek(f,0,SEEK_END); long originalSize=(long)FileSize(f),seq=g_cmdSeq+1;
+   long seq=g_cmdSeq+1;
    double sendSL=t.sl,sendTP=t.tp;
    if(act=="MODIFY") {
       if(!t.slActive && MathAbs(t.sl-t.sentSL)<=_Point*0.5) sendSL=0;
       if(!t.tpActive && MathAbs(t.tp-t.sentTP)<=_Point*0.5) sendTP=0;
    }
    string line=IntegerToString(seq)+";"+act+";"+ToolKey(t)+";"+(t.is_long?"BUY":"SELL")+";"+DoubleToString(lots,8)+";"+DoubleToString(sendSL,_Digits)+";"+DoubleToString(sendTP,_Digits)+";"+g_stream+";"+IntegerToString(g_replaySeq)+";"+IntegerToString(g_cursor)+";"+g_token+";"+IntegerToString(g_stamp)+"\r\n";
-   uint wrote=FileWriteString(f,line);
-   if((int)wrote!=StringLen(line)) {
-      FileSeek(f,originalSize,SEEK_SET); FileTruncate(f); FileFlush(f); FileClose(f);
-      Print("LongShortTool: incomplete command write; check storage"); return false;
-   }
-   FileFlush(f); FileClose(f);
+   if(!StageCommandFile(line)) return false;
    g_cmdSeq=seq; g_pending=seq; g_pendingId=t.id; g_pendingAction=act; g_message=""; DrawButtons(); return true;
 }
 void ReplayReadState()
